@@ -2,25 +2,27 @@
 
 Automated tests for the Smart Laundromat API, designed to verify functional requirements, input validation, security, and system reliability.
 
-**Overall result:** 98 tests, 98 passed, 0 failures, 0 errors, 0 skipped.
+**Overall result:** 142 tests, 142 passed, 0 failures, 0 errors, 0 skipped.
 
 **Build status:** SUCCESS
 
-**Execution time:** 11.081 seconds
+**Execution time:** 16.494 seconds
+
+**Execution date:** November 28, 2026, 17:10:20 (UTC−05:00)
 
 ## How the tests work
 
-- The tests are in `backend/src/test/java/com/smartlaundromat`, one class per use case. They use JUnit 5, Spring Boot's test support and MockMvc, which simulates HTTP requests to the API without starting an HTTP server.
+- The tests are in `backend/src/test/java/com/smartlaundromat`, organized by use case and Section 5 requirement. They use JUnit 5, Spring Boot's test support and MockMvc, which simulates HTTP requests to the API without starting an HTTP server.
 
-- Each test runs inside a database transaction that is rolled back when the test ends, so the tests leave no data behind.
+- Most tests run inside a database transaction that is rolled back when the test ends. ConcurrencyTest disables the shared test transaction, uses committed fixtures and independent request transactions, and explicitly cleans up its test records.
 
-- The mocked Stripe payment gateway approves `pm_card_visa` declines `pm_card_visa_chargeDeclined`, and accepts refunds, so the tests need no Stripe key or internet connection. The tests exercise application logic, security rules and SQL against PostgreSQL.
+- The mocked Stripe payment gateway approves `pm_card_visa`, declines `pm_card_visa_chargeDeclined`, and accepts refunds, so the tests need no Stripe key or internet connection. The tests exercise application logic, security rules and SQL against PostgreSQL.
 
-- Test environment: Java 21, Maven 3.10, PostgreSQL 15.
+- Test environment: Java 21, Maven 3.10, PostgreSQL 17.12.
 
 ## Test Summary
 
-| Use Case | Test Class | Tests | Passed | Failed |
+| Requirement | Test Class | Tests | Passed | Failed |
 |---|---|---:|---:|---:|
 | UC1 – Customer Accounts | CustomerAccountsTest | 13 | 13 | 0 |
 | UC2 – Search and Select a Machine | MachinesTest | 15 | 15 | 0 |
@@ -30,7 +32,10 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC6 – Notifications | NotificationsTest | 4 | 4 | 0 |
 | UC8 – Administration | AdminDashboardTest | 10 | 10 | 0 |
 | UC9 – Analytics | AnalyticsSummaryTest | 4 | 4 | 0 |
-| **Total** | | **98** | **98** | **0** |
+| Section 5.2 – Database Integrity | DatabaseIntegrityTest | 21 | 21 | 0 |
+| Section 5.3 – Transactions and Concurrency | ConcurrencyTest | 8 | 8 | 0 |
+| Sections 5.4–5.5 – Application Security | SecurityTest | 15 | 15 | 0 |
+| **Total** | | **142** | **142** | **0** |
 
 ## Test cases
 
@@ -172,6 +177,65 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC9-03 | With no data, every count is 0 | Pass |
 | UC9-04 | Customers get 403 on the summary, and signed-out users get 401 | Pass |
 
+### Section 5.2: Database integrity
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| DB-01 | Duplicate customer email is rejected | Pass |
+| DB-02 | Invalid customer role is rejected | Pass |
+| DB-03 | Duplicate machine name is rejected | Pass |
+| DB-04 | Invalid machine type is rejected | Pass |
+| DB-05 | Invalid machine status is rejected | Pass |
+| DB-06 | Reservation with nonexistent customer is rejected | Pass |
+| DB-07 | Reservation with nonexistent machine is rejected | Pass |
+| DB-08 | Reservation with NULL machine ID is rejected | Pass |
+| DB-09 | Invalid reservation status is rejected | Pass |
+| DB-10 | Reservation ending before its start is rejected | Pass |
+| DB-11 | Overlapping confirmed reservations are rejected by PostgreSQL | Pass |
+| DB-12 | Adjacent reservations are accepted | Pass |
+| DB-13 | Payment with nonexistent reservation is rejected | Pass |
+| DB-14 | Negative payment amount is rejected | Pass |
+| DB-15 | Invalid payment status is rejected | Pass |
+| DB-16 | Duplicate successful payment for one reservation is rejected | Pass |
+| DB-17 | Notification with nonexistent customer is rejected | Pass |
+| DB-18 | Zero payment amount is rejected | Pass |
+| DB-19 | Payment Failed reservation does not block another booking | Pass |
+| DB-20 | Cancelled reservation does not block another booking | Pass |
+| DB-21 | Equal reservation start and end times are rejected | Pass |
+
+### Section 5.3: Transactions and concurrency
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| TX-01 | Two simultaneous identical bookings return one 201 and one 409, with one confirmed reservation and one successful payment | Pass |
+| TX-02 | Simultaneous partially overlapping bookings allow only one success and one payment | Pass |
+| TX-03 | Concurrent bookings on different machines both succeed | Pass |
+| TX-04 | Concurrent adjacent reservations both succeed | Pass |
+| TX-05 | Simultaneous duplicate requests from the same customer allow only one success and one payment | Pass |
+| TX-06 | Five competing customers produce one 201 and four 409 responses, with one reservation and one payment | Pass |
+| TX-07 | A declined payment returns 402 and releases the slot for a subsequent successful checkout | Pass |
+| TX-08 | A payment provider exception returns 502 and rolls back local reservation and payment records without creating a notification | Pass |
+
+### Sections 5.4 and 5.5: Application security
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| SEC-01 | Registration cannot assign the ADMIN role; the stored role remains CUSTOMER | Pass |
+| SEC-02 | SQL injection attempts in login credentials return 401 | Pass |
+| SEC-03 | SQL injection attempt in machine type filter returns 400 and existing machine remains accessible | Pass |
+| SEC-04 | SQL-like registration name is stored as literal data without damaging customer records | Pass |
+| SEC-05 | Customer name longer than 100 characters returns 400 and creates no account | Pass |
+| SEC-06 | Customer cannot deactivate a machine; request returns 403 and machine remains active | Pass |
+| SEC-07 | Administrator cannot access customer reservations; request returns 403 | Pass |
+| SEC-08 | Administrator cannot access customer notifications; request returns 403 | Pass |
+| SEC-09 | Administrator cannot create customer reservations; request returns 403 | Pass |
+| SEC-10 | Session response does not expose passwords or password hashes | Pass |
+| SEC-11 | Admin dashboard does not expose password hashes | Pass |
+| SEC-12 | Validation errors do not expose rejected passwords or stack traces | Pass |
+| SEC-13 | Malformed registration JSON returns 400 without exposing internal exception details | Pass |
+| SEC-14 | Unauthenticated requests to protected endpoints return 401 | Pass |
+| SEC-15 | Admin machine update without CSRF token returns 403 and leaves status unchanged | Pass |
+
 ## Differences from the Milestone 1 design document
 
 Three tests check behaviour that differs from what the Milestone 1 design document described. The application's behaviour is the intended one, and the design document will be updated to match.
@@ -186,11 +250,11 @@ Three tests check behaviour that differs from what the Milestone 1 design docume
 
 - Payment gateway responses are mocked; live Stripe sandbox transactions are not verified by this suite.
 
-- Reservation overlap tests use sequential requests; simultaneous requests are not independently tested.
+- Reservation overlap coverage includes sequential requests and concurrent MockMvc requests using independent transactions. This is not a production load test; simultaneous administrator deactivation during checkout is not covered.
 
 - Machine status changes are manual; the suite verifies reservation preservation but does not verify physical usage against reservation schedules.
 
-- Browser-based end-to-end testing is outside the scope of this API test suite.
+- Browser-based end-to-end testing, XSS rendering, log inspection and AI-specific security verification are outside the scope of this suite. Local rollback tests do not establish atomicity across Stripe and PostgreSQL.
 
 ## Running the tests
 
