@@ -72,6 +72,9 @@ FROM machines m
 WHERE r.machine = m.name
   AND r.machine_id IS NULL;
 
+ALTER TABLE reservations
+    ALTER COLUMN machine_id SET NOT NULL;
+
 -- Enable support for exclusion constraints using BIGINT values.
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 
@@ -132,3 +135,16 @@ ALTER TABLE reservation_payments DROP CONSTRAINT IF EXISTS reservation_payments_
 ALTER TABLE reservation_payments DROP CONSTRAINT IF EXISTS reservation_payments_status_allowed;
 ALTER TABLE reservation_payments ADD CONSTRAINT reservation_payments_status_allowed
     CHECK (status IN ('SUCCEEDED', 'FAILED', 'REFUNDED'));
+-- Enforce valid reservation statuses.
+ALTER TABLE reservations
+    DROP CONSTRAINT IF EXISTS reservations_status_allowed;
+
+ALTER TABLE reservations
+    ADD CONSTRAINT reservations_status_allowed
+    CHECK (
+        status IN (
+            'Confirmed',
+            'Payment Failed',
+            'Cancelled'
+        )
+    );
