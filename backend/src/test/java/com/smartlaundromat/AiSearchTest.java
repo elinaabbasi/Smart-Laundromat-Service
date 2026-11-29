@@ -42,6 +42,9 @@ class AiSearchTest extends ApiTest {
         addMachine("AI Test Dryer Free", "DRYER", "AVAILABLE");
         addMachine("AI Test Dryer Busy", "DRYER", "IN_USE");
         addMachine("AI Test Washer Free", "WASHER", "AVAILABLE");
+        addMachine("AI Test Washer Broken", "WASHER", "OUT_OF_SERVICE");
+        long deactivated = addMachine("AI Test Dryer Off", "DRYER", "AVAILABLE");
+        database.sql("UPDATE machines SET active = FALSE WHERE id = :id").param("id", deactivated).update();
     }
 
     ResultActions search(String query) throws Exception {
@@ -70,47 +73,81 @@ class AiSearchTest extends ApiTest {
     @Test
     @DisplayName("UC10-02: A valid AI answer returns only the matching machines and says what it understood")
     void validAiAnswer() throws Exception {
-        when(ai.interpretSearch("a free dryer")).thenReturn(new SearchFilters("DRYER", true));
+        when(ai.interpretSearch("a free dryer")).thenReturn(new SearchFilters("DRYER", "AVAILABLE"));
 
         search("a free dryer")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("DRYER"))
-                .andExpect(jsonPath("$.availableOnly").value(true))
+                .andExpect(jsonPath("$.availability").value("AVAILABLE"))
                 .andExpect(jsonPath("$.machines[*].type", everyItem(is("DRYER"))))
                 .andExpect(jsonPath("$.machines[*].status", everyItem(is("AVAILABLE"))))
                 .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Dryer Free")))
                 .andExpect(jsonPath("$.machines[*].name", not(hasItem("AI Test Dryer Busy"))))
+                .andExpect(jsonPath("$.machines[*].name", not(hasItem("AI Test Dryer Off"))))
                 .andExpect(jsonPath("$.machines[*].name", not(hasItem("AI Test Washer Free"))));
     }
 
     @Test
-    @DisplayName("UC10-03: The AI's answer is normalised: capital letters and spaces are tolerated, a missing flag means false")
+    @DisplayName("UC10-03: The AI's answer is normalised: capital letters and spaces are tolerated")
     void aiAnswerIsNormalised() throws Exception {
-        when(ai.interpretSearch("washers please")).thenReturn(new SearchFilters(" washer ", null));
+        when(ai.interpretSearch("washers please")).thenReturn(new SearchFilters(" washer ", " available "));
 
         search("washers please")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.type").value("WASHER"))
-                .andExpect(jsonPath("$.availableOnly").value(false))
+                .andExpect(jsonPath("$.availability").value("AVAILABLE"))
                 .andExpect(jsonPath("$.machines[*].type", everyItem(is("WASHER"))))
                 .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Washer Free")));
     }
 
     @Test
-    @DisplayName("UC10-04: A machine type the AI invents is ignored instead of being used")
-    void unknownTypeIsIgnored() throws Exception {
-        when(ai.interpretSearch("an oven")).thenReturn(new SearchFilters("OVEN", null));
+    @DisplayName("UC10-04: Values the AI invents are ignored instead of being used")
+    void unknownValuesAreIgnored() throws Exception {
+        when(ai.interpretSearch("an oven")).thenReturn(new SearchFilters("OVEN", "SOMETIMES"));
 
         search("an oven")
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.availableOnly").value(false))
+                .andExpect(jsonPath("$.type").doesNotExist())
+                .andExpect(jsonPath("$.availability").doesNotExist())
                 .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Dryer Free")))
                 .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Dryer Busy")))
                 .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Washer Free")));
     }
 
     @Test
-    @DisplayName("UC10-05: If the AI service is unavailable the customer gets 503 and the normal filters still work")
+    @DisplayName("UC10-05: Asking for unavailable machines returns busy or deactivated machines")
+    void unavailableMachines() throws Exception {
+        when(ai.interpretSearch("which machines are busy")).thenReturn(new SearchFilters("ANY", "UNAVAILABLE"));
+
+        search("which machines are busy")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").doesNotExist())
+                .andExpect(jsonPath("$.availability").value("UNAVAILABLE"))
+                .andExpect(jsonPath("$.machines[*].status", everyItem(not("AVAILABLE"))))
+                .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Dryer Busy")))
+                .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Washer Broken")))
+                .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Dryer Off")))
+                .andExpect(jsonPath("$.machines[*].name", not(hasItem("AI Test Dryer Free"))))
+                .andExpect(jsonPath("$.machines[*].name", not(hasItem("AI Test Washer Free"))));
+    }
+
+    @Test
+    @DisplayName("UC10-06: Asking for free washers and dryers returns free washers and free dryers")
+    void bothMachineTypes() throws Exception {
+        when(ai.interpretSearch("free washers and dryers")).thenReturn(new SearchFilters("ANY", "AVAILABLE"));
+
+        search("free washers and dryers")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.type").doesNotExist())
+                .andExpect(jsonPath("$.availability").value("AVAILABLE"))
+                .andExpect(jsonPath("$.machines[*].status", everyItem(is("AVAILABLE"))))
+                .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Dryer Free")))
+                .andExpect(jsonPath("$.machines[*].name", hasItem("AI Test Washer Free")))
+                .andExpect(jsonPath("$.machines[*].name", not(hasItem("AI Test Dryer Busy"))));
+    }
+
+    @Test
+    @DisplayName("UC10-07: If the AI service is unavailable the customer gets 503 and the normal filters still work")
     void aiServiceUnavailable() throws Exception {
         when(ai.interpretSearch(any())).thenThrow(new ApplicationException(
                 Reason.AI_UNAVAILABLE, "AI search is unavailable right now. Use the filters instead."));
@@ -126,7 +163,7 @@ class AiSearchTest extends ApiTest {
     }
 
     @Test
-    @DisplayName("UC10-06: A blank or over-long query returns 400 without calling the AI")
+    @DisplayName("UC10-08: A blank or over-long query returns 400 without calling the AI")
     void invalidQueryIsRejected() throws Exception {
         search("").andExpect(status().isBadRequest());
         search("   ").andExpect(status().isBadRequest());

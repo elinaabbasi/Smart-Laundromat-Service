@@ -5,7 +5,9 @@ public interface AiClient {
     // Turns a sentence such as "a free dryer" into search filters.
     SearchFilters interpretSearch(String question);
 
-    // What the AI says the customer wants. Either field can be null.
+    // What the AI says the customer wants.
+    // type: "WASHER" or "DRYER". availability: "AVAILABLE" or "UNAVAILABLE".
+    // Anything else (including null or "ANY") means "no preference".
     // Never trust these values. The service checks them before using them.
-    record SearchFilters(String type, Boolean availableOnly) {}
+    record SearchFilters(String type, String availability) {}
 }
