@@ -49,6 +49,11 @@ Notifications are messages stored in the app, in the `notifications` table. Afte
 
 Notifications are created through Spring events. After a successful payment, `ReservationService` publishes a `ReservationConfirmed` event. When an admin deactivates a machine, `AdminService` publishes a `ReservationCancelled` event for each cancelled reservation. `NotificationListener` hears each event and saves the notification in the same database transaction, so a notification exists only if its booking or cancellation was saved.
 
+## Try AI machine search
+
+Customers can describe the machine they want in plain English, such as "a free dryer", in the box above the machine list and select **Search with AI**. The server sends only that sentence to Google's Gemini API, which turns it into two search filters: machine type and available only. The server checks those filters, ignores anything it does not recognise, and runs the same read-only machine search as the dropdown filters, so the AI never touches the database. The page shows what the AI understood.
+
+To try it, create a key in [Google AI Studio](https://aistudio.google.com) and set the `GEMINI_API_KEY` environment variable before starting Spring Boot, in the same way as the Stripe key. `GEMINI_MODEL` selects the model (default `gemini-3.5-flash`). If that model fails, the server tries `gemini-3.1-flash-lite` once. Without a key, or if Gemini is unavailable, `POST /api/ai/search` returns 503 with a message, and the dropdown filters keep working. The endpoint needs a signed-in customer, and a blank query or one over 300 characters returns 400. The query text and the key are never written to the logs.
 
 ## Try the admin role
 
@@ -90,7 +95,7 @@ The automated tests are in `backend/src/test`. With the database running, run th
 mvn test
 ```
 
-Each test rolls back its changes, so your data is unchanged afterwards. Stripe is faked, so no Stripe key is needed. See [TEST_RESULTS.md](TEST_RESULTS.md) for every test case and the latest results.
+Each test rolls back its changes, so your data is unchanged afterwards. Stripe and the AI service are faked, so no keys are needed. See [TEST_RESULTS.md](TEST_RESULTS.md) for every test case and the latest results.
 
 ## How it works
 
@@ -101,9 +106,9 @@ Smart Laundromat is a modular monolith. One Spring Boot application serves the b
 | Layer | Responsibility |
 | --- | --- |
 | Presentation | **Browser UI (view).** Spring Boot serves `index.html`, `styles.css`, and `app.js` from `backend/src/main/resources/static`. HTML structures the page, CSS styles it, and JavaScript handles interactions and calls the API. **Server-side presentation.** Controllers in `com.smartlaundromat.presentation` handle HTTP requests and responses. Spring Security manages sessions, role checks, and CSRF protection. |
-| Business logic | Services in `com.smartlaundromat.business` handle registration, machine search, checkout, admin actions, and notification retrieval. Checkout validates and prices bookings, and admin deactivation coordinates cancellations and refunds. Application services define the transaction boundaries. |
+| Business logic | Services in `com.smartlaundromat.business` handle registration, machine search, checkout, admin actions, notification retrieval, and AI machine search. Checkout validates and prices bookings, and admin deactivation coordinates cancellations and refunds. Application services define the transaction boundaries. |
 | Data access and persistence | Repositories in `com.smartlaundromat.dataaccess` contain the SQL and map PostgreSQL rows to Java records. `schema.sql` defines tables and constraints, including the rule against overlapping confirmed bookings. The repositories also implement the row locks used during checkout. |
-| External service communication | `StripePayments` in `com.smartlaundromat.externalservices` implements the `PaymentGateway` interface. It owns the HTTP requests, Stripe authentication, and interpretation of provider responses for customer creation, charges, and refunds. |
+| External service communication | `StripePayments` in `com.smartlaundromat.externalservices` implements the `PaymentGateway` interface. It owns the HTTP requests, Stripe authentication, and interpretation of provider responses for customer creation, charges, and refunds. `GeminiClient` in `com.smartlaundromat.externalservices` implements the `AiClient` interface for the AI machine search. |
 
 For example, when a customer books a machine, the reservation controller passes the request and the signed-in email to `ReservationService`. The service validates and prices the booking, claims the slot through a repository, and calls `PaymentGateway`. It records the payment outcome and publishes a ReservationConfirmed event on success, which NotificationListener turns into a notification. The controller turns the outcome into an HTTP response.
 
