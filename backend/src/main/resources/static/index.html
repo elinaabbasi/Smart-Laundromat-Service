@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7faff">
   <title>Smart Laundromat</title>
-  <link rel="stylesheet" href="styles.css?v=8">
-  <script type="module" src="app.js?v=10"></script>
+  <link rel="stylesheet" href="styles.css?v=9">
+  <script type="module" src="app.js?v=11"></script>
 </head>
 
 <body>
@@ -162,6 +162,17 @@
             Available Only
           </label>
         </div>
+
+        <!-- UC10: AI machine search -->
+        <form id="ai-search-form" class="ai-search" autocomplete="off">
+          <label for="ai-query">Or describe the machine you want</label>
+          <div class="ai-search-row">
+            <input id="ai-query" type="text" maxlength="300" placeholder="e.g. a free dryer" required>
+            <button id="ai-search-button" type="submit" class="primary">Search with AI</button>
+          </div>
+        </form>
+        <p id="ai-summary" class="notice" role="status" hidden></p>
+        <p id="ai-error" class="error" role="alert" hidden></p>
 
         <p id="machine-error" class="error" role="alert" hidden></p>
 
