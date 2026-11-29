@@ -422,6 +422,7 @@ get('sign-out').addEventListener('click', async (event) => {
     showMessage('account-name');
     get('reservation-list').replaceChildren();
     get('notification-list').replaceChildren();
+    get('ai-query').value = '';
     get('reservation-form').reset();
     get('admin-machine-list').replaceChildren();
     get('admin-reservation-list').replaceChildren();
@@ -467,12 +468,62 @@ const defaultReservationPricing = {
 let selectedMachine = null;
 let reservationPricing;
 
+// UC10: Draws the machine cards. Used by filters and AI search
+function showMachines(machines) {
+  const list = get('machine-list');
+  list.replaceChildren();
+  get('machine-empty').hidden = machines.length > 0;
+
+  for (const machine of machines) {
+    const card = document.createElement('div');
+    card.className = 'machine-card';
+
+    const title = document.createElement('h3');
+    title.textContent = machine.name;
+
+    const typeText = document.createElement('p');
+    typeText.textContent = 'Type: ' + formatLabel(machine.type);
+
+    const status = document.createElement('p');
+    status.textContent = 'Status: ' + formatLabel(machine.status);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'primary';
+    button.textContent = 'Select';
+
+    const available = machine.status === 'AVAILABLE';
+    button.disabled = !available;
+
+    if (!available) {
+      button.textContent = 'Unavailable';
+    }
+
+    button.addEventListener('click', () => {
+      selectedMachine = machine;
+      const heading = get('selected-machine');
+      heading.textContent = 'Reserve ' + machine.name;
+      get('reservation-form-panel').hidden = false;
+      prepareReservationSchedule();
+      heading.focus();
+
+      showMessage('reservation-error');
+      showMessage('reservation-success');
+    });
+
+    card.append(title, typeText, status, button);
+    list.append(card);
+  }
+}
+
 async function loadMachines() {
   const list = get('machine-list');
   const type = get('machine-type').value;
   const availableOnly = get('available-only').checked;
 
   showMessage('machine-error');
+  showMessage('ai-error');
+  showMessage('ai-summary');
   selectedMachine = null;
   get('reservation-form-panel').hidden = true;
   get('reservation-form').reset();
@@ -502,53 +553,7 @@ async function loadMachines() {
       throw new Error('Could not load machines.');
     }
 
-    const machines = await response.json();
-
-    get('machine-empty').hidden = machines.length > 0;
-
-    for (const machine of machines) {
-      const card = document.createElement('div');
-      card.className = 'machine-card';
-
-      const title = document.createElement('h3');
-      title.textContent = machine.name;
-
-      const typeText = document.createElement('p');
-      typeText.textContent = 'Type: ' + formatLabel(machine.type);
-
-      const status = document.createElement('p');
-      status.textContent = 'Status: ' + formatLabel(machine.status);
-
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'primary';
-      button.textContent = 'Select';
-
-      const available = machine.status === 'AVAILABLE';
-      button.disabled = !available;
-
-      if (!available) {
-        button.textContent = 'Unavailable';
-      }
-
-
-      button.addEventListener('click', () => {
-        selectedMachine = machine;
-        const heading = get('selected-machine');
-        heading.textContent = 'Reserve ' + machine.name;
-        get('reservation-form-panel').hidden = false;
-        prepareReservationSchedule();
-        heading.focus();
-
-        showMessage('reservation-error');
-        showMessage('reservation-success');
-      });
-
-
-      card.append(title, typeText, status, button);
-      list.append(card);
-    }
-
+    showMachines(await response.json());
   } catch (error) {
     showMessage('machine-error', error.message);
   } finally {
@@ -565,6 +570,44 @@ get('available-only').addEventListener(
   'change',
   loadMachines
 );
+
+// UC10: search for machines described in English
+get('ai-search-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = get('ai-search-button');
+  const query = get('ai-query').value.trim();
+  if (!query) return;
+
+  showMessage('ai-error');
+  showMessage('ai-summary');
+  showMessage('machine-error');
+  button.disabled = true;
+
+  try {
+    const response = await submitWithCsrf('/api/ai/search', JSON.stringify({ query }), 'application/json');
+    if (!response.ok) {
+      // server explains the problem (e.g. when AI service is unavailable)
+      const problem = await response.json().catch(() => ({}));
+      throw new Error(problem.detail || 'AI search failed. Please try again or use the filters.');
+    }
+    const result = await response.json();
+
+    // showing new results closes any machine that was being reserved
+    selectedMachine = null;
+    get('reservation-form-panel').hidden = true;
+    get('reservation-form').reset();
+    showMachines(result.machines);
+
+    // tell the customer what the AI understood
+    const understood = [result.type ? formatLabel(result.type).toLowerCase() + 's' : 'any machine type'];
+    if (result.availableOnly) understood.push('available only');
+    setMessage(get('ai-summary'), 'AI search showed: ' + understood.join(', ') + '.');
+  } catch (error) {
+    showMessage('ai-error', error instanceof TypeError ? 'Could not connect. Please try again.' : error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
 
 /* UC3: Create a machine reservation. */
 
