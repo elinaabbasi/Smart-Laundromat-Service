@@ -19,10 +19,10 @@ import com.smartlaundromat.model.Reservation.Request;
 import com.smartlaundromat.dataaccess.AccountRepository;
 import com.smartlaundromat.dataaccess.AccountRepository.CheckoutCustomer;
 import com.smartlaundromat.dataaccess.MachineRepository;
-
-import org.springframework.context.ApplicationEventPublisher;
 import com.smartlaundromat.dataaccess.ReservationRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository.ReservedSlot;
+
+import org.springframework.context.ApplicationEventPublisher;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

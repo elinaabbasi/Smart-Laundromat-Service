@@ -2,13 +2,13 @@
 
 Automated tests for the Smart Laundromat API, designed to verify functional requirements, input validation, security, and system reliability.
 
-**Overall result:** 153 tests, 153 passed, 0 failures, 0 errors, 0 skipped.
+**Overall result:** 155 tests, 155 passed, 0 failures, 0 errors, 0 skipped.
 
 **Build status:** SUCCESS
 
-**Execution time:** 25.130 seconds (total Maven build time)
+**Execution time:** 21.373 seconds (total Maven build time)
 
-**Execution date:** November 28, 2026, 19:52:49 (UTC−05:00)
+**Execution date:** November 28, 2026, 20:57:53 (UTC−05:00)
 
 ## How the tests work
 
@@ -18,7 +18,7 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 
 - The mocked Stripe payment gateway approves `pm_card_visa`, declines `pm_card_visa_chargeDeclined`, and accepts refunds, so the tests need no Stripe key or internet connection. The tests exercise application logic, security rules and SQL against PostgreSQL.
 
-- Test environment: Java 21, Maven 3.10, PostgreSQL 15.
+- Test environment: Java 25.0.2, Maven 3.10.1, PostgreSQL 19.0.
 
 ## Test Summary
 
@@ -29,14 +29,14 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC3 – Reservations | ReservationsTest | 18 | 18 | 0 |
 | UC4 – Payments | PaymentsTest | 14 | 14 | 0 |
 | UC5 – Machine Status Simulation | MachineStatusTest | 20 | 20 | 0 |
-| UC6 – Notifications | NotificationsTest | 4 | 4 | 0 |
+| UC6 – Notifications | NotificationsTest | 6 | 6 | 0 |
 | UC8 – Administration | AdminDashboardTest | 10 | 10 | 0 |
 | UC9 – Analytics | AnalyticsSummaryTest | 4 | 4 | 0 |
 | Section 5.2 – Database Integrity | DatabaseIntegrityTest | 21 | 21 | 0 |
 | Section 5.3 – Transactions and Concurrency | ConcurrencyTest | 8 | 8 | 0 |
 | Sections 5.4–5.5 – Application Security | SecurityTest | 15 | 15 | 0 |
 | Section 7 – Performance, Reliability and Observability | ObservabilityTest | 11 | 11 | 0 |
-| **Total** | | **153** | **153** | **0** |
+| **Total** | | **155** | **155** | **0** |
 
 ## Test cases
 
@@ -153,6 +153,8 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC6-02 | A declined payment doesn't create a notification | Pass |
 | UC6-03 | Customers only see their own notifications | Pass |
 | UC6-04 | Notifications return 401 when signed out and 403 for admins | Pass |
+| UC6-05 | Publishing a ReservationConfirmed event creates a confirmation notification | Pass |
+| UC6-06 | A ReservationCancelled event creates a cancellation notification, mentioning a refund only if there was one | Pass |
 
 ### UC8: Administration
 
