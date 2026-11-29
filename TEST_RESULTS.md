@@ -2,13 +2,13 @@
 
 Automated tests for the Smart Laundromat API, designed to verify functional requirements, input validation, security, and system reliability.
 
-**Overall result:** 161 tests, 161 passed, 0 failures, 0 errors, 0 skipped.
+**Overall result:** 163 tests, 163 passed, 0 failures, 0 errors, 0 skipped.
 
 **Build status:** SUCCESS
 
-**Execution time:** 21.984 seconds (total Maven build time)
+**Execution time:** 32.885 seconds (total Maven build time)
 
-**Execution date:** November 29, 2026, 05:56:19 (UTC−05:00)
+**Execution date:** November 29, 2026, 16:55:05 (UTC−05:00)
 
 ## How the tests work
 
@@ -32,12 +32,12 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC6 – Notifications | NotificationsTest | 6 | 6 | 0 |
 | UC8 – Administration | AdminDashboardTest | 10 | 10 | 0 |
 | UC9 – Analytics | AnalyticsSummaryTest | 4 | 4 | 0 |
-| UC10 – AI Machine Search | AiSearchTest | 6 | 6 | 0 |
+| UC10 – AI Machine Search | AiSearchTest | 8 | 8 | 0 |
 | Section 5.2 – Database Integrity | DatabaseIntegrityTest | 21 | 21 | 0 |
 | Section 5.3 – Transactions and Concurrency | ConcurrencyTest | 8 | 8 | 0 |
 | Sections 5.4–5.5 – Application Security | SecurityTest | 15 | 15 | 0 |
 | Section 7 – Performance, Reliability and Observability | ObservabilityTest | 11 | 11 | 0 |
-| **Total** | | **161** | **161** | **0** |
+| **Total** | | **163** | **163** | **0** |
 
 ## Test cases
 
@@ -187,10 +187,12 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 |---|---|---|
 | UC10-01 | AI search needs a signed-in customer: 401 when signed out, 403 for admins | Pass |
 | UC10-02 | A valid AI answer returns only the matching machines and says what it understood | Pass |
-| UC10-03 | The AI's answer is normalised: capital letters and spaces are tolerated, a missing flag means false | Pass |
-| UC10-04 | A machine type the AI invents is ignored instead of being used | Pass |
-| UC10-05 | If the AI service is unavailable the customer gets 503 and the normal filters still work | Pass |
-| UC10-06 | A blank or over-long query returns 400 without calling the AI | Pass |
+| UC10-03 | The AI's answer is normalised: capital letters and spaces are tolerated | Pass |
+| UC10-04 | Values the AI invents are ignored instead of being used | Pass |
+| UC10-05 | Asking for unavailable machines returns busy, broken and deactivated machines | Pass |
+| UC10-06 | Asking for free machines of both types returns free washers and free dryers | Pass |
+| UC10-07 | If the AI service is unavailable the customer gets 503 and the normal filters still work | Pass |
+| UC10-08 | A blank or over-long query returns 400 without calling the AI | Pass |
 
 ### Section 5.2: Database integrity
 
@@ -287,7 +289,7 @@ Three tests check behaviour that differs from what the Milestone 1 design docume
 
 - Browser-based end-to-end testing, XSS rendering and AI-specific security verification are outside the scope of this suite. Log assertions check the lines the application writes, not log collection or retention in a deployed environment, and the suite does not load-test the connection pool or measure response times under contention. Local rollback tests do not establish atomicity across Stripe and PostgreSQL.
 
-- AI responses are mocked; live Gemini calls, the fallback to the backup model, and the quality of the AI's interpretation are checked manually, not by this suite.
+- AI responses are mocked; live Gemini calls, the fallback between models, and the quality of the AI's interpretation are checked manually, not by this suite.
 
 ## Running the tests
 

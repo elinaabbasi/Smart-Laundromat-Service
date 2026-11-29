@@ -600,7 +600,8 @@ get('ai-search-form').addEventListener('submit', async (event) => {
 
     // tell the customer what the AI understood
     const understood = [result.type ? formatLabel(result.type).toLowerCase() + 's' : 'any machine type'];
-    if (result.availableOnly) understood.push('available only');
+    if (result.availability === 'AVAILABLE') understood.push('available only');
+    if (result.availability === 'UNAVAILABLE') understood.push('unavailable only');
     setMessage(get('ai-summary'), 'AI search showed: ' + understood.join(', ') + '.');
   } catch (error) {
     showMessage('ai-error', error instanceof TypeError ? 'Could not connect. Please try again.' : error.message);

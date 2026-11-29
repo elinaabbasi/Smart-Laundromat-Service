@@ -23,20 +23,27 @@ public class AiSearchService {
     public Result search(String question) {
         AiClient.SearchFilters answer = ai.interpretSearch(question.strip());
 
-        // The AI's answer is untrusted, so keep only values we recognise and ignore the rest
-        String type = null;
-        if (answer != null && answer.type() != null) {
-            String candidate = answer.type().strip().toUpperCase(Locale.ROOT);
-            if (candidate.equals("WASHER") || candidate.equals("DRYER")) {
-                type = candidate;
-            }
-        }
-        boolean availableOnly = answer != null && Boolean.TRUE.equals(answer.availableOnly());
+        // The AI's answer is untrusted. Keep only values we recognise. Anything else means "no preference".
+        String type = answer == null ? null : allowed(answer.type(), "WASHER", "DRYER");
+        String availability = answer == null ? null : allowed(answer.availability(), "AVAILABLE", "UNAVAILABLE");
 
-        // The customer's own text never reaches the database. Only the two checked filters do
-        return new Result(type, availableOnly, machines.listMachines(type, availableOnly));
+        // The customer's own text never reaches the database. Only the checked filters do.
+        List<Machine> found = machines.listMachines(type, "AVAILABLE".equals(availability));
+        if ("UNAVAILABLE".equals(availability)) {
+            found = found.stream().filter(machine -> !"AVAILABLE".equals(machine.status())).toList();
+        }
+        return new Result(type, availability, found);
+    }
+
+    // Returns the value (tidied up) if it is one of the two allowed words, otherwise null
+    private static String allowed(String value, String first, String second) {
+        if (value == null) {
+            return null;
+        }
+        String candidate = value.strip().toUpperCase(Locale.ROOT);
+        return candidate.equals(first) || candidate.equals(second) ? candidate : null;
     }
 
     // What the page shows: what the AI understood, plus the matching machines
-    public record Result(String type, boolean availableOnly, List<Machine> machines) {}
+    public record Result(String type, String availability, List<Machine> machines) {}
 }
