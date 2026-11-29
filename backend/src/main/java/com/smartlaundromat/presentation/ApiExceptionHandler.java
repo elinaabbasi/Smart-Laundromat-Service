@@ -28,6 +28,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case CONFLICT -> HttpStatus.CONFLICT;
             case PAYMENT_NOT_CONFIGURED -> HttpStatus.SERVICE_UNAVAILABLE;
             case PAYMENT_PROVIDER_ERROR -> HttpStatus.BAD_GATEWAY;
+            case AI_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
         };
         // A rejected request is the user's problem to fix, a failing dependency is ours.
         if (status.is5xxServerError()) {

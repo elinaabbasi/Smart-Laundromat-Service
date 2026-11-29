@@ -13,6 +13,6 @@ public class ApplicationException extends RuntimeException {
     }
 
     public enum Reason {
-        INVALID_INPUT, NOT_FOUND, CONFLICT, PAYMENT_NOT_CONFIGURED, PAYMENT_PROVIDER_ERROR
+        INVALID_INPUT, NOT_FOUND, CONFLICT, PAYMENT_NOT_CONFIGURED, PAYMENT_PROVIDER_ERROR, AI_UNAVAILABLE
     }
 }
