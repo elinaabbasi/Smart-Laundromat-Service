@@ -16,7 +16,7 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 
 - Most tests run inside a database transaction that is rolled back when the test ends. ConcurrencyTest disables the shared test transaction, uses committed fixtures and independent request transactions, and explicitly cleans up its test records.
 
-- The mocked Stripe payment gateway approves `pm_card_visa`, declines `pm_card_visa_chargeDeclined`, and accepts refunds, so the tests need no Stripe key or internet connection. The tests exercise application logic, security rules and SQL against PostgreSQL.
+- The mocked Stripe payment gateway approves `pm_card_visa`, declines `pm_card_visa_chargeDeclined`, and accepts refunds, so the tests need no Stripe key or internet connection. The AI client is faked the same way, so no Gemini key is needed. The tests exercise application logic, security rules and SQL against PostgreSQL.
 
 - Test environment: Java 25.0.2, Maven 3.10.1, PostgreSQL 19.0.
 
@@ -286,6 +286,8 @@ Three tests check behaviour that differs from what the Milestone 1 design docume
 - Machine status changes are manual; the suite verifies reservation preservation but does not verify physical usage against reservation schedules.
 
 - Browser-based end-to-end testing, XSS rendering and AI-specific security verification are outside the scope of this suite. Log assertions check the lines the application writes, not log collection or retention in a deployed environment, and the suite does not load-test the connection pool or measure response times under contention. Local rollback tests do not establish atomicity across Stripe and PostgreSQL.
+
+- AI responses are mocked; live Gemini calls, the fallback to the backup model, and the quality of the AI's interpretation are checked manually, not by this suite.
 
 ## Running the tests
 

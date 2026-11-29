@@ -101,7 +101,7 @@ Each test rolls back its changes, so your data is unchanged afterwards. Stripe a
 
 ### Architecture
 
-Smart Laundromat is a modular monolith. One Spring Boot application serves the browser UI and REST API, with PostgreSQL for persistence and Stripe’s sandbox for payments. A single deployment keeps the browser and API on the same origin for session authentication. It also lets checkout, admin cancellation, and notifications coordinate their local database writes in Spring-managed transactions.
+Smart Laundromat is a modular monolith. One Spring Boot application serves the browser UI and REST API, with PostgreSQL for persistence, Stripe's sandbox for payments, and Google's Gemini API for AI machine search. A single deployment keeps the browser and API on the same origin for session authentication. It also lets checkout, admin cancellation, and notifications coordinate their local database writes in Spring-managed transactions.
 
 | Layer | Responsibility |
 | --- | --- |
