@@ -12,6 +12,8 @@ import com.smartlaundromat.dataaccess.ReservationRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository.CancelledReservation;
 import com.smartlaundromat.dataaccess.ReservationRepository.PaidPayment;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -19,6 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AdminService {
+    private static final Logger log = LoggerFactory.getLogger(AdminService.class);
+
     private final AccountRepository accounts;
     private final AdminRepository admin;
     private final MachineRepository machines;
@@ -66,6 +70,8 @@ public class AdminService {
     public Details deactivateMachine(long id) {
         Details machine = machines.setActive(id, false).orElseThrow(MachineService::machineNotFound);
 
+        int cancelled = 0;
+        int refunded = 0;
         for (CancelledReservation reservation : reservations.cancelUpcomingForMachine(id)) {
             int refundedCents = 0;
             String currency = null;
@@ -75,6 +81,7 @@ public class AdminService {
                 // The key stops Stripe from refunding the same payment twice if the admin retries.
                 payments.refund(paid.stripePaymentIntentId(), "refund-" + paid.stripePaymentIntentId());
                 reservations.markPaymentRefunded(paid.id());
+                refunded++;
                 refundedCents = paid.amountCents();
                 currency = paid.currency();
             }
@@ -82,8 +89,11 @@ public class AdminService {
             // Announce the event. NotificationListener saves the notification.
             events.publishEvent(new ReservationCancelled(reservation.customerId(), reservation.id(),
                     reservation.machine(), refundedCents, currency));
+            cancelled++;
         }
 
+        log.info("Machine {} deactivated: {} reservation(s) cancelled, {} payment(s) refunded",
+                id, cancelled, refunded);
         return machine;
     }
 

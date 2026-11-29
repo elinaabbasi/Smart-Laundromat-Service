@@ -2,6 +2,8 @@ package com.smartlaundromat.presentation;
 
 import com.smartlaundromat.business.ApplicationException;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -16,6 +18,8 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 @RestControllerAdvice
 class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
     @ExceptionHandler(ApplicationException.class)
     ProblemDetail handleApplicationError(ApplicationException exception) {
         HttpStatus status = switch (exception.reason()) {
@@ -25,7 +29,21 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             case PAYMENT_NOT_CONFIGURED -> HttpStatus.SERVICE_UNAVAILABLE;
             case PAYMENT_PROVIDER_ERROR -> HttpStatus.BAD_GATEWAY;
         };
+        // A rejected request is the user's problem to fix, a failing dependency is ours.
+        if (status.is5xxServerError()) {
+            log.error("Request failed with {}: {}", status.value(), exception.getMessage());
+        } else {
+            log.warn("Request rejected with {}: {}", status.value(), exception.getMessage());
+        }
         return ProblemDetail.forStatusAndDetail(status, exception.getMessage());
+    }
+
+    @ExceptionHandler(Exception.class)
+    ProblemDetail handleUnexpectedError(Exception exception) {
+        // Keep the stack trace in the log, but send the client no internal detail.
+        log.error("Unexpected failure while handling the request", exception);
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Try again in a moment.");
     }
 
     @Override
