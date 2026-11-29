@@ -6,9 +6,9 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 
 **Build status:** SUCCESS
 
-**Execution time:** 16.494 seconds
+**Execution time:** 14.328 seconds
 
-**Execution date:** November 28, 2026, 17:10:20 (UTC−05:00)
+**Execution date:** November 28, 2026, 20:26:07 (UTC−05:00)
 
 ## How the tests work
 
@@ -29,13 +29,13 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC3 – Reservations | ReservationsTest | 18 | 18 | 0 |
 | UC4 – Payments | PaymentsTest | 14 | 14 | 0 |
 | UC5 – Machine Status Simulation | MachineStatusTest | 20 | 20 | 0 |
-| UC6 – Notifications | NotificationsTest | 4 | 4 | 0 |
+| UC6 – Notifications | NotificationsTest | 6 | 6 | 0 |
 | UC8 – Administration | AdminDashboardTest | 10 | 10 | 0 |
 | UC9 – Analytics | AnalyticsSummaryTest | 4 | 4 | 0 |
 | Section 5.2 – Database Integrity | DatabaseIntegrityTest | 21 | 21 | 0 |
 | Section 5.3 – Transactions and Concurrency | ConcurrencyTest | 8 | 8 | 0 |
 | Sections 5.4–5.5 – Application Security | SecurityTest | 15 | 15 | 0 |
-| **Total** | | **142** | **142** | **0** |
+| **Total** | | **144** | **144** | **0** |
 
 ## Test cases
 
@@ -152,6 +152,8 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC6-02 | A declined payment doesn't create a notification | Pass |
 | UC6-03 | Customers only see their own notifications | Pass |
 | UC6-04 | Notifications return 401 when signed out and 403 for admins | Pass |
+| UC6-05 | Publishing a ReservationConfirmed event creates a confirmation notification | Pass |
+| UC6-06 | A ReservationCancelled event creates a cancellation notification, mentioning a refund only if there was one | Pass |
 
 ### UC8: Administration
 

@@ -1,0 +1,35 @@
+package com.smartlaundromat.business;
+
+import com.smartlaundromat.dataaccess.NotificationRepository;
+
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
+// UC6: listens for events and turns each one into a saved notification
+@Component
+public class NotificationListener {
+    private final NotificationRepository notifications;
+
+    public NotificationListener(NotificationRepository notifications) {
+        this.notifications = notifications;
+    }
+
+    // on ReservationConfirmed event
+    @EventListener
+    public void onReservationConfirmed(ReservationConfirmed event) {
+        notifications.save(event.customerId(), "Reservation confirmed: " + event.machineName()
+                + " (reservation #" + event.reservationId() + ").");
+    }
+
+    // on ReservationCancelled event
+    @EventListener
+    public void onReservationCancelled(ReservationCancelled event) {
+        String message = "Reservation cancelled: " + event.machineName()
+                + " (reservation #" + event.reservationId() + ") because the machine is no longer available.";
+        if (event.refundedCents() > 0) {
+            message += " Your payment of $%d.%02d %s has been refunded."
+                    .formatted(event.refundedCents() / 100, event.refundedCents() % 100, event.currency());
+        }
+        notifications.save(event.customerId(), message);
+    }
+}

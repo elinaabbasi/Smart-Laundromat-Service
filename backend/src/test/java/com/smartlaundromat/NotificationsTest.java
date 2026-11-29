@@ -1,5 +1,6 @@
 package com.smartlaundromat;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.not;
@@ -11,20 +12,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+
+import com.smartlaundromat.business.ReservationCancelled;
+import com.smartlaundromat.business.ReservationConfirmed;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 
 @DisplayName("UC6: Notifications")
 class NotificationsTest extends ApiTest {
     static final String CUSTOMER = "notified@example.com";
 
+    @Autowired
+    ApplicationEventPublisher events;
+
+    long customerId;
     long washer;
 
     @BeforeEach
     void setUp() {
-        addCustomer(CUSTOMER);
+        customerId = addCustomer(CUSTOMER);
         washer = addMachine("Test Washer Notify", "WASHER", "AVAILABLE");
     }
 
@@ -72,5 +83,34 @@ class NotificationsTest extends ApiTest {
         api.perform(get("/api/notifications")).andExpect(status().isUnauthorized());
         api.perform(get("/api/notifications").with(user("admin@example.com").roles("ADMIN")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("UC6-05: Publishing a ReservationConfirmed event creates a confirmation notification")
+    void confirmedEventCreatesNotification() throws Exception {
+        events.publishEvent(new ReservationConfirmed(customerId, 123, "Test Washer Notify"));
+
+        api.perform(get("/api/notifications").with(user(CUSTOMER).roles("CUSTOMER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].message")
+                        .value("Reservation confirmed: Test Washer Notify (reservation #123)."));
+    }
+
+    @Test
+    @DisplayName("UC6-06: A ReservationCancelled event creates a cancellation notification, mentioning a refund only if there was one")
+    void cancelledEventCreatesNotification() {
+        events.publishEvent(new ReservationCancelled(customerId, 7, "Test Washer Notify", 500, "CAD"));
+        events.publishEvent(new ReservationCancelled(customerId, 8, "Test Washer Notify", 0, null));
+
+        List<String> messages = database.sql("SELECT message FROM notifications WHERE customer_id = :id")
+                .param("id", customerId)
+                .query(String.class)
+                .list();
+
+        assertThat(messages).hasSize(2);
+        assertThat(messages).anyMatch(m -> m.startsWith("Reservation cancelled:")
+                && m.contains("$5.00 CAD has been refunded"));
+        assertThat(messages).anyMatch(m -> m.startsWith("Reservation cancelled:") && !m.contains("refunded"));
     }
 }
