@@ -70,6 +70,16 @@ The **Reservations** table shows customers, scheduled times, and reservation sta
 
 Sign in as an Admin. The **Summary** at the top of the dashboard shows the number of machines, reservations, and completed payments. Declined checkouts are not counted as reservations. With no data, each count shows 0. Adding a machine updates the summary, and reloading the dashboard picks up new reservations and payments. The summary is also available as JSON from `GET /api/admin/summary`, which returns 403 for customer accounts.
 
+## Try the health endpoint
+
+`GET /actuator/health` reports whether the application is running and can reach its database. It needs no sign-in, so a container platform or load balancer can poll it.
+
+```sh
+curl http://localhost:8080/actuator/health
+```
+
+A healthy service answers `{"status":"UP"}`. Stop PostgreSQL and call it again: the status changes to `DOWN` and the response code becomes 503. Component details, including the database, are shown only to a signed-in Admin, so the public response never describes the inside of the system. Under Docker Compose the backend container runs this check itself, so `docker compose ps` reports the API as healthy or unhealthy.
+
 ## Run the tests
 
 The automated tests are in `backend/src/test`. With the database running, run them from the `backend` folder:
@@ -100,4 +110,14 @@ For example, when a customer books a machine, the reservation controller passes 
 - Spring Security uses PBKDF2 password hashes and loads the saved role at sign-in. The browser sends the session cookie with each request. Signing out ends the session.
 - The admin dashboard and machine management endpoints require the Admin role. Customer reservation and notification endpoints require the Customer role and use the signed-in email to scope the results.
 - A reservation and its notifications are linked to the customer through `customer_id`. Checkout saves the confirmation notification in the same PostgreSQL transaction as the reservation and payment record.
+
+### Performance, reliability and observability
+
+Checkout is the busiest path, so the design keeps its critical section short and lets PostgreSQL arbitrate. A booking runs in one transaction that locks only the customer's row and the machine's row, so bookings for different machines proceed in parallel. Overlapping bookings are rejected by the `reservations_no_overlap` exclusion constraint rather than by application locking, which means the second request fails with 409 instead of waiting. Indexes cover the queries the pages actually run: reservations by customer and start time, machines by type and status, notifications by customer and creation time, and payments by reservation. The admin dashboard reads in a read-only transaction, so reporting never blocks a booking.
+
+The connection pool is capped at 20 connections with a 10-second timeout, so a request waits at most 10 seconds for a free connection instead of waiting indefinitely. Stripe calls use a 3-second connect timeout and an 8-second read timeout. One bottleneck is accepted deliberately: the Stripe call happens inside the booking transaction, so a slow payment holds that machine's row lock until it returns. This keeps the reservation, payment record and notification in one atomic unit, which matters more at this scale than the lock held; moving payment outside the transaction would need a pending reservation state and a release job.
+
+Retrying is safe. Each Stripe request carries an idempotency key derived from the checkout, so a retry after a timeout does not charge twice, and a unique index allows at most one successful payment per reservation. Schema constraints reject bad data even if application code has a bug.
+
+For diagnosis, every API call is logged with its method, path, status and duration, . Checkout logs the confirmed reservation, declined payments and failing Stripe calls. Logs identify a customer by database id, never by email address, and request bodies and query strings are never logged, so passwords and payment fields stay out of them. Errors reach the client as one consistent `ProblemDetail` JSON shape with an appropriate status: 400 for invalid input, 401 when signed out, 403 without permission, 404 when missing, 409 for a conflict, 402 for a declined card, 502 when Stripe fails and 503 when no Stripe key is configured. An unexpected failure is logged with its stack trace and answered with a generic 500, so nothing internal leaks to the browser.
 

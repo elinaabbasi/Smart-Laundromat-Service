@@ -2,13 +2,13 @@
 
 Automated tests for the Smart Laundromat API, designed to verify functional requirements, input validation, security, and system reliability.
 
-**Overall result:** 142 tests, 142 passed, 0 failures, 0 errors, 0 skipped.
+**Overall result:** 153 tests, 153 passed, 0 failures, 0 errors, 0 skipped.
 
 **Build status:** SUCCESS
 
-**Execution time:** 16.494 seconds
+**Execution time:** 25.130 seconds (total Maven build time)
 
-**Execution date:** November 28, 2026, 17:10:20 (UTC−05:00)
+**Execution date:** November 28, 2026, 19:52:49 (UTC−05:00)
 
 ## How the tests work
 
@@ -18,7 +18,7 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 
 - The mocked Stripe payment gateway approves `pm_card_visa`, declines `pm_card_visa_chargeDeclined`, and accepts refunds, so the tests need no Stripe key or internet connection. The tests exercise application logic, security rules and SQL against PostgreSQL.
 
-- Test environment: Java 21, Maven 3.10, PostgreSQL 17.12.
+- Test environment: Java 21, Maven 3.10, PostgreSQL 15.
 
 ## Test Summary
 
@@ -35,7 +35,8 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | Section 5.2 – Database Integrity | DatabaseIntegrityTest | 21 | 21 | 0 |
 | Section 5.3 – Transactions and Concurrency | ConcurrencyTest | 8 | 8 | 0 |
 | Sections 5.4–5.5 – Application Security | SecurityTest | 15 | 15 | 0 |
-| **Total** | | **142** | **142** | **0** |
+| Section 7 – Performance, Reliability and Observability | ObservabilityTest | 11 | 11 | 0 |
+| **Total** | | **153** | **153** | **0** |
 
 ## Test cases
 
@@ -236,6 +237,22 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | SEC-14 | Unauthenticated requests to protected endpoints return 401 | Pass |
 | SEC-15 | Admin machine update without CSRF token returns 403 and leaves status unchanged | Pass |
 
+### Section 7: Performance, reliability and observability
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| OBS-01 | The health endpoint reports the service as UP without signing in | Pass |
+| OBS-02 | The health endpoint hides component details from anonymous callers | Pass |
+| OBS-03 | An admin sees the database component reported as UP in the health report | Pass |
+| OBS-04 | Each API call is logged with its method, path, status and duration | Pass |
+| OBS-05 | A request rejected by security is logged with its 401 status | Pass |
+| OBS-06 | A confirmed reservation is logged with its id, customer, machine, blocks and amount | Pass |
+| OBS-07 | A declined payment is logged as a warning | Pass |
+| OBS-08 | Logs identify a customer by database id and contain no email addresses | Pass |
+| OBS-09 | A failing payment provider returns 502 as problem JSON and is logged as an error | Pass |
+| OBS-10 | An unknown API path returns 404 rather than a server error | Pass |
+| OBS-11 | The connection pool is bounded to 20 connections with a 10-second timeout | Pass |
+
 ## Differences from the Milestone 1 design document
 
 Three tests check behaviour that differs from what the Milestone 1 design document described. The application's behaviour is the intended one, and the design document will be updated to match.
@@ -254,7 +271,7 @@ Three tests check behaviour that differs from what the Milestone 1 design docume
 
 - Machine status changes are manual; the suite verifies reservation preservation but does not verify physical usage against reservation schedules.
 
-- Browser-based end-to-end testing, XSS rendering, log inspection and AI-specific security verification are outside the scope of this suite. Local rollback tests do not establish atomicity across Stripe and PostgreSQL.
+- Browser-based end-to-end testing, XSS rendering and AI-specific security verification are outside the scope of this suite. Log assertions check the lines the application writes, not log collection or retention in a deployed environment, and the suite does not load-test the connection pool or measure response times under contention. Local rollback tests do not establish atomicity across Stripe and PostgreSQL.
 
 ## Running the tests
 

@@ -23,11 +23,15 @@ import com.smartlaundromat.dataaccess.NotificationRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository.ReservedSlot;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ReservationService {
+    private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
+
     private static final Pricing PRICING = new Pricing(
             "CAD", 30, Map.of("WASHER", 500, "DRYER", 300), 8);
 
@@ -85,10 +89,14 @@ public class ReservationService {
         reservations.recordPayment(slot.id(), payment, result.intentId());
         if (!result.paid()) {
             reservations.markPaymentFailed(slot.id());
+            log.warn("Reservation {} not booked: payment declined for machine {}, {} cents",
+                    slot.id(), machine.id(), amountCents);
             // Return normally so the transaction commits the failed payment attempt.
             return Optional.empty();
         }
 
+        log.info("Reservation {} confirmed: customer {}, machine {}, {} block(s), {} cents",
+                slot.id(), account.id(), machine.id(), blocks, amountCents);
         notifications.save(account.id(), "Reservation confirmed: " + slot.machine()
                 + " (reservation #" + slot.id() + ").");
         return Optional.of(new Reservation(

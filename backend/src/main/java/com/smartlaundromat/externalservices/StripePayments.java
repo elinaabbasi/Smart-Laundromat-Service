@@ -9,6 +9,8 @@ import com.smartlaundromat.business.ApplicationException;
 import com.smartlaundromat.business.ApplicationException.Reason;
 import com.smartlaundromat.business.PaymentGateway;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -19,6 +21,8 @@ import org.springframework.web.client.RestClientException;
 
 @Component
 class StripePayments implements PaymentGateway {
+    private static final Logger log = LoggerFactory.getLogger(StripePayments.class);
+
     private final String secretKey;
     private final RestClient stripe;
 
@@ -48,6 +52,7 @@ class StripePayments implements PaymentGateway {
                 return customer.path("id").asText();
             }
         } catch (RestClientException error) {
+            log.error("Stripe call to /v1/customers failed: {}", error.getMessage());
             throw stripeUnavailable();
         }
         throw stripeUnavailable();
@@ -87,6 +92,7 @@ class StripePayments implements PaymentGateway {
                         throw stripeUnavailable();
                     });
         } catch (RestClientException error) {
+            log.error("Stripe call to /v1/payment_intents failed: {}", error.getMessage());
             throw stripeUnavailable();
         }
     }
@@ -99,6 +105,7 @@ class StripePayments implements PaymentGateway {
         try {
             postForm("/v1/refunds", idempotencyKey, fields).retrieve().toBodilessEntity();
         } catch (RestClientException error) {
+            log.error("Stripe call to /v1/refunds failed: {}", error.getMessage());
             throw stripeUnavailable();
         }
     }
