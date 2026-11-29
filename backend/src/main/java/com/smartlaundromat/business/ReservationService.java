@@ -19,9 +19,10 @@ import com.smartlaundromat.model.Reservation.Request;
 import com.smartlaundromat.dataaccess.AccountRepository;
 import com.smartlaundromat.dataaccess.AccountRepository.CheckoutCustomer;
 import com.smartlaundromat.dataaccess.MachineRepository;
-import com.smartlaundromat.dataaccess.NotificationRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository.ReservedSlot;
+
+import org.springframework.context.ApplicationEventPublisher;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,15 +39,15 @@ public class ReservationService {
     private final AccountRepository accounts;
     private final MachineRepository machines;
     private final ReservationRepository reservations;
-    private final NotificationRepository notifications;
+    private final ApplicationEventPublisher events;
     private final PaymentGateway payments;
 
     public ReservationService(AccountRepository accounts, MachineRepository machines,
-            ReservationRepository reservations, NotificationRepository notifications, PaymentGateway payments) {
+            ReservationRepository reservations, ApplicationEventPublisher events, PaymentGateway payments) {
         this.accounts = accounts;
         this.machines = machines;
         this.reservations = reservations;
-        this.notifications = notifications;
+        this.events = events;
         this.payments = payments;
     }
 
@@ -97,8 +98,9 @@ public class ReservationService {
 
         log.info("Reservation {} confirmed: customer {}, machine {}, {} block(s), {} cents",
                 slot.id(), account.id(), machine.id(), blocks, amountCents);
-        notifications.save(account.id(), "Reservation confirmed: " + slot.machine()
-                + " (reservation #" + slot.id() + ").");
+        // Announce the event. NotificationListener saves the notification.
+        events.publishEvent(new ReservationConfirmed(account.id(), slot.id(), slot.machine()));
+
         return Optional.of(new Reservation(
                 slot.id(), slot.machine(), slot.startsAt(), slot.endsAt(), slot.status(), payment));
     }

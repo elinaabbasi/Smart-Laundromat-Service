@@ -47,6 +47,8 @@ The server creates and confirms a [Stripe PaymentIntent](https://docs.stripe.com
 
 Notifications are messages stored in the app, in the `notifications` table. After a successful payment, the server saves a "Reservation confirmed" message for that customer, and it appears in the **Notifications** list on the customer dashboard (newest first, up to 20) without refreshing. Declined payments do not create a notification. Admin accounts do not have a Notifications section. Customers can only view their own notifications.
 
+Notifications are created through Spring events. After a successful payment, `ReservationService` publishes a `ReservationConfirmed` event. When an admin deactivates a machine, `AdminService` publishes a `ReservationCancelled` event for each cancelled reservation. `NotificationListener` hears each event and saves the notification in the same database transaction, so a notification exists only if its booking or cancellation was saved.
+
 
 ## Try the admin role
 
@@ -103,7 +105,7 @@ Smart Laundromat is a modular monolith. One Spring Boot application serves the b
 | Data access and persistence | Repositories in `com.smartlaundromat.dataaccess` contain the SQL and map PostgreSQL rows to Java records. `schema.sql` defines tables and constraints, including the rule against overlapping confirmed bookings. The repositories also implement the row locks used during checkout. |
 | External service communication | `StripePayments` in `com.smartlaundromat.externalservices` implements the `PaymentGateway` interface. It owns the HTTP requests, Stripe authentication, and interpretation of provider responses for customer creation, charges, and refunds. |
 
-For example, when a customer books a machine, the reservation controller passes the request and the signed-in email to `ReservationService`. The service validates and prices the booking, claims the slot through a repository, and calls `PaymentGateway`. It records the payment outcome and writes a confirmation notification on success. The controller turns the outcome into an HTTP response.
+For example, when a customer books a machine, the reservation controller passes the request and the signed-in email to `ReservationService`. The service validates and prices the booking, claims the slot through a repository, and calls `PaymentGateway`. It records the payment outcome and publishes a ReservationConfirmed event on success, which NotificationListener turns into a notification. The controller turns the outcome into an HTTP response.
 
 ### Access and data
 

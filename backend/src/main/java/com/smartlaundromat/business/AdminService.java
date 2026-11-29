@@ -7,10 +7,11 @@ import com.smartlaundromat.model.Machine.Details;
 import com.smartlaundromat.dataaccess.AccountRepository;
 import com.smartlaundromat.dataaccess.AdminRepository;
 import com.smartlaundromat.dataaccess.MachineRepository;
-import com.smartlaundromat.dataaccess.NotificationRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository.CancelledReservation;
 import com.smartlaundromat.dataaccess.ReservationRepository.PaidPayment;
+
+import org.springframework.context.ApplicationEventPublisher;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,16 +28,16 @@ public class AdminService {
     private final AdminRepository admin;
     private final MachineRepository machines;
     private final ReservationRepository reservations;
-    private final NotificationRepository notifications;
+    private final ApplicationEventPublisher events;
     private final PaymentGateway payments;
 
     public AdminService(AccountRepository accounts, AdminRepository admin, MachineRepository machines,
-            ReservationRepository reservations, NotificationRepository notifications, PaymentGateway payments) {
+            ReservationRepository reservations, ApplicationEventPublisher events, PaymentGateway payments) {
         this.accounts = accounts;
         this.admin = admin;
         this.machines = machines;
         this.reservations = reservations;
-        this.notifications = notifications;
+        this.events = events;
         this.payments = payments;
     }
 
@@ -73,8 +74,8 @@ public class AdminService {
         int cancelled = 0;
         int refunded = 0;
         for (CancelledReservation reservation : reservations.cancelUpcomingForMachine(id)) {
-            String message = "Reservation cancelled: " + reservation.machine()
-                    + " (reservation #" + reservation.id() + ") because the machine is no longer available.";
+            int refundedCents = 0;
+            String currency = null;
 
             PaidPayment paid = reservations.findSuccessfulPayment(reservation.id()).orElse(null);
             if (paid != null) {
@@ -82,11 +83,13 @@ public class AdminService {
                 payments.refund(paid.stripePaymentIntentId(), "refund-" + paid.stripePaymentIntentId());
                 reservations.markPaymentRefunded(paid.id());
                 refunded++;
-                message += " Your payment of $%d.%02d %s has been refunded."
-                        .formatted(paid.amountCents() / 100, paid.amountCents() % 100, paid.currency());
+                refundedCents = paid.amountCents();
+                currency = paid.currency();
             }
 
-            notifications.save(reservation.customerId(), message);
+            // Announce the event. NotificationListener saves the notification.
+            events.publishEvent(new ReservationCancelled(reservation.customerId(), reservation.id(),
+                    reservation.machine(), refundedCents, currency));
             cancelled++;
         }
 
