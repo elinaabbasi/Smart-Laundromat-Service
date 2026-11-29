@@ -35,6 +35,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/register", "/api/login").permitAll()
                         .requestMatchers("/api/reservations").hasRole("CUSTOMER")
                         .requestMatchers("/api/notifications").hasRole("CUSTOMER")
+                        .requestMatchers("/api/ai/**").hasRole("CUSTOMER")
                         .requestMatchers("/api/admin", "/api/admin/**").hasRole("ADMIN")
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
