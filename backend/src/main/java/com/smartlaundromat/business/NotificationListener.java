@@ -5,23 +5,24 @@ import com.smartlaundromat.dataaccess.NotificationRepository;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
-// UC6: listens for events and turns each one into a saved notification
+// UC6: listens for events and turns each one into a saved notification.
 @Component
 public class NotificationListener {
     private final NotificationRepository notifications;
 
+    // Spring supplies what this class needs.
     public NotificationListener(NotificationRepository notifications) {
         this.notifications = notifications;
     }
 
-    // on ReservationConfirmed event
+    // Runs when a reservation is confirmed.
     @EventListener
     public void onReservationConfirmed(ReservationConfirmed event) {
         notifications.save(event.customerId(), "Reservation confirmed: " + event.machineName()
                 + " (reservation #" + event.reservationId() + ").");
     }
 
-    // on ReservationCancelled event
+    // Runs when a reservation is cancelled.
     @EventListener
     public void onReservationCancelled(ReservationCancelled event) {
         String message = "Reservation cancelled: " + event.machineName()

@@ -20,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
+// Business rules for administrators: dashboard, summary and machine management.
 @Service
 public class AdminService {
     private static final Logger log = LoggerFactory.getLogger(AdminService.class);
@@ -41,32 +42,40 @@ public class AdminService {
         this.payments = payments;
     }
 
+    // Reads all dashboard data in one read-only transaction so the tables agree with each other.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminDashboardView dashboard(String email) {
         return new AdminDashboardView(
                 accounts.getName(email), machines.findAllForAdmin(), admin.findReservations(), admin.findPayments());
     }
 
+    // Counts of machines, reservations and completed payments.
     public Summary summary() {
         return admin.getSummary();
     }
 
+    // Adds a machine. Machine names must be unique.
     public Details addMachine(String name, String type, String status) {
         try {
             return machines.add(name.strip(), type, status);
+        // The machine name is UNIQUE in the database, so a duplicate name fails here.
         } catch (DuplicateKeyException exception) {
             throw duplicateMachineName();
         }
     }
 
+    // Changes a machine's name, type or status.
     public Details updateMachine(long id, String name, String type, String status) {
         try {
             return machines.update(id, name.strip(), type, status).orElseThrow(MachineService::machineNotFound);
+        // Same check when a machine is renamed.
         } catch (DuplicateKeyException exception) {
             throw duplicateMachineName();
         }
     }
 
+    // Deactivates a machine, cancels its upcoming reservations and refunds their payments.
+    // This runs as one transaction, so it all happens or none of it does.
     @Transactional
     public Details deactivateMachine(long id) {
         Details machine = machines.setActive(id, false).orElseThrow(MachineService::machineNotFound);
@@ -77,6 +86,7 @@ public class AdminService {
             int refundedCents = 0;
             String currency = null;
 
+            // Only reservations that were paid for need a refund.
             PaidPayment paid = reservations.findSuccessfulPayment(reservation.id()).orElse(null);
             if (paid != null) {
                 // The key stops Stripe from refunding the same payment twice if the admin retries.
@@ -98,10 +108,12 @@ public class AdminService {
         return machine;
     }
 
+    // Makes a deactivated machine bookable again.
     public Details reactivateMachine(long id) {
         return machines.setActive(id, true).orElseThrow(MachineService::machineNotFound);
     }
 
+    // Same error whether a machine is added or renamed.
     private static ApplicationException duplicateMachineName() {
         return new ApplicationException(Reason.CONFLICT, "A machine already uses that name.");
     }

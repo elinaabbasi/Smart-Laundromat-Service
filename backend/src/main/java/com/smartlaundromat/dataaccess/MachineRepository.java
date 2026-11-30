@@ -9,14 +9,19 @@ import com.smartlaundromat.model.Machine.Details;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+// Database access for machines.
 @Repository
 public class MachineRepository {
     private final JdbcClient database;
 
+    // Spring supplies the database connection.
     public MachineRepository(JdbcClient database) {
         this.database = database;
     }
 
+    // Machines for customers. A deactivated machine shows as UNAVAILABLE.
+    // Both filters are optional.
+    // The CASE shows UNAVAILABLE for a deactivated machine. A null type matches both types.
     public List<Machine> findMachines(String type, boolean availableOnly) {
         return database.sql("""
                 SELECT id, name, type,
@@ -32,6 +37,7 @@ public class MachineRepository {
                 .list();
     }
 
+    // One machine for customers.
     public Optional<Machine> findMachine(long id) {
         return database.sql("""
                 SELECT id, name, type,
@@ -44,6 +50,7 @@ public class MachineRepository {
                 .optional();
     }
 
+    // Reads a machine for checkout. FOR SHARE stops it being changed until checkout ends.
     public Optional<Details> lockForCheckout(long id) {
         return database.sql("""
                 SELECT id, name, type, status, active
@@ -56,6 +63,7 @@ public class MachineRepository {
                 .optional();
     }
 
+    // Every machine with its real status and active flag.
     public List<Details> findAllForAdmin() {
         return database.sql("""
                 SELECT id, name, type, status, active
@@ -66,6 +74,7 @@ public class MachineRepository {
                 .list();
     }
 
+    // Adds a machine and returns it.
     public Details add(String name, String type, String status) {
         return database.sql("""
                 INSERT INTO machines (name, type, status)
@@ -79,6 +88,7 @@ public class MachineRepository {
                 .single();
     }
 
+    // Updates a machine. Empty if the id does not exist.
     public Optional<Details> update(long id, String name, String type, String status) {
         return database.sql("""
                 UPDATE machines SET name = :name, type = :type, status = :status
@@ -93,6 +103,7 @@ public class MachineRepository {
                 .optional();
     }
 
+    // Deactivates or reactivates a machine. Empty if the id does not exist.
     public Optional<Details> setActive(long id, boolean active) {
         return database.sql("""
                 UPDATE machines SET active = :active

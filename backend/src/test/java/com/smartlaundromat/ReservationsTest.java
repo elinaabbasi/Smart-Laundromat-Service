@@ -15,12 +15,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
+// Tests for UC3: booking a time slot, prices, and rejecting overlapping or invalid bookings.
 @DisplayName("UC3: Schedule and reserve a machine")
 class ReservationsTest extends ApiTest {
+    // The customer who books in these tests.
     static final String CUSTOMER = "booker@example.com";
 
     long washer;
 
+    // Runs before each test: adds a customer and a washer.
     @BeforeEach
     void setUp() {
         addCustomer(CUSTOMER);

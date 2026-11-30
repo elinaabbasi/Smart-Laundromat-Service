@@ -12,14 +12,19 @@ import com.smartlaundromat.model.Reservation.PaymentStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+// Database access for reservations and their payments.
 @Repository
 public class ReservationRepository {
     private final JdbcClient database;
 
+    // Spring supplies the database connection.
     public ReservationRepository(JdbcClient database) {
         this.database = database;
     }
 
+    // The customer's reservations with their latest payment. Bookings whose payment failed are hidden.
+    // LEFT JOIN LATERAL picks the newest payment for each reservation.
+    // A reservation with no payment gets the unpaid placeholder.
     public List<Reservation> findForCustomer(String email, Payment unpaidPayment) {
         return database.sql("""
                 SELECT r.id, r.machine, r.starts_at, r.ends_at, r.status,
@@ -54,6 +59,10 @@ public class ReservationRepository {
                 .list();
     }
 
+    // Tries to book the time slot. The database's no-overlap rule stops two bookings for
+    // the same machine and time, in which case this returns empty.
+    // The new row starts as Confirmed. The payment comes after it.
+    // ON CONFLICT DO NOTHING means a clash returns no row instead of an error.
     public Optional<ReservedSlot> claimSlot(long customerId, long machineId, String machineName,
             OffsetDateTime startsAt, OffsetDateTime endsAt) {
         return database.sql("""
@@ -73,6 +82,7 @@ public class ReservationRepository {
                 .optional();
     }
 
+    // Saves a payment attempt for a reservation.
     public void recordPayment(long reservationId, Payment payment, String stripeIntentId) {
         database.sql("""
                 INSERT INTO reservation_payments
@@ -87,12 +97,15 @@ public class ReservationRepository {
                 .update();
     }
 
+    // Marks a booking whose payment was declined. This frees the time slot.
     public void markPaymentFailed(long reservationId) {
         database.sql("UPDATE reservations SET status = 'Payment Failed' WHERE id = :id")
                 .param("id", reservationId)
                 .update();
     }
 
+    // Cancels a machine's confirmed reservations that have not started yet, and returns them.
+    // RETURNING gives back the changed rows, so the caller can refund each one.
     public List<CancelledReservation> cancelUpcomingForMachine(long machineId) {
         return database.sql("""
                 UPDATE reservations SET status = 'Cancelled'
@@ -106,6 +119,7 @@ public class ReservationRepository {
                 .list();
     }
 
+    // The successful payment for a reservation, if there is one.
     public Optional<PaidPayment> findSuccessfulPayment(long reservationId) {
         return database.sql("""
                 SELECT id, amount_cents, currency, stripe_payment_intent_id
@@ -117,16 +131,20 @@ public class ReservationRepository {
                 .optional();
     }
 
+    // Marks a payment as refunded.
     public void markPaymentRefunded(long paymentId) {
         database.sql("UPDATE reservation_payments SET status = 'REFUNDED' WHERE id = :id")
                 .param("id", paymentId)
                 .update();
     }
 
+    // The booking that was just saved.
     public record ReservedSlot(long id, String machine, OffsetDateTime startsAt, OffsetDateTime endsAt,
                                String status) {}
 
+    // A reservation that was just cancelled.
     public record CancelledReservation(long id, long customerId, String machine) {}
 
+    // A payment that can be refunded.
     public record PaidPayment(long id, int amountCents, String currency, String stripePaymentIntentId) {}
 }

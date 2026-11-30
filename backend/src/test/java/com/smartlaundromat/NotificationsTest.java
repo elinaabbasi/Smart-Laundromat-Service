@@ -23,16 +23,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 
+// Tests for UC6: notifications that are created when events happen.
 @DisplayName("UC6: Notifications")
 class NotificationsTest extends ApiTest {
     static final String CUSTOMER = "notified@example.com";
 
+    // Lets a test publish an event directly, without making a reservation.
     @Autowired
     ApplicationEventPublisher events;
 
     long customerId;
     long washer;
 
+    // Runs before each test: adds a customer and a washer.
     @BeforeEach
     void setUp() {
         customerId = addCustomer(CUSTOMER);

@@ -16,10 +16,13 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+// Turns exceptions into JSON error responses with the right HTTP status.
+// Every error in the app has the same shape, so the page can show it easily.
 @RestControllerAdvice
 class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
 
+    // Expected problems, such as invalid input or a booking conflict.
     @ExceptionHandler(ApplicationException.class)
     ProblemDetail handleApplicationError(ApplicationException exception) {
         HttpStatus status = switch (exception.reason()) {
@@ -39,6 +42,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(status, exception.getMessage());
     }
 
+    // Anything unexpected becomes a generic 500 error.
     @ExceptionHandler(Exception.class)
     ProblemDetail handleUnexpectedError(Exception exception) {
         // Keep the stack trace in the log, but send the client no internal detail.
@@ -47,6 +51,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
                 HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Try again in a moment.");
     }
 
+    // The request was valid JSON but a field failed a check, such as a blank name or a short password.
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException exception, HttpHeaders headers,
@@ -59,6 +64,7 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(exception, problem, headers, status, request);
     }
 
+    // The request body was not valid JSON.
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(
             HttpMessageNotReadableException exception, HttpHeaders headers,
@@ -68,5 +74,6 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(exception, problem, headers, status, request);
     }
 
+    // One invalid field and its message.
     private record FieldViolation(String field, String message) {}
 }

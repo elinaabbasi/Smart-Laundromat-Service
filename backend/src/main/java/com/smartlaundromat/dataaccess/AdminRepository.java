@@ -9,14 +9,17 @@ import com.smartlaundromat.model.AdminDashboardView.Summary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+// Database access for the admin dashboard.
 @Repository
 public class AdminRepository {
     private final JdbcClient database;
 
+    // Spring supplies the database connection.
     public AdminRepository(JdbcClient database) {
         this.database = database;
     }
 
+    // Every reservation with its customer, newest first.
     public List<AdminReservation> findReservations() {
         return database.sql("""
                 SELECT r.id, r.machine, r.starts_at, r.ends_at, r.status,
@@ -29,6 +32,7 @@ public class AdminRepository {
                 .list();
     }
 
+    // Every payment attempt, newest first.
     public List<AdminPayment> findPayments() {
         return database.sql("""
                 SELECT id, reservation_id, amount_cents, currency, status, attempted_at
@@ -39,6 +43,7 @@ public class AdminRepository {
                 .list();
     }
 
+    // Counts for the summary. Reservations whose payment failed are not counted.
     public Summary getSummary() {
         return database.sql("""
                 SELECT (SELECT COUNT(*) FROM machines) AS machines,

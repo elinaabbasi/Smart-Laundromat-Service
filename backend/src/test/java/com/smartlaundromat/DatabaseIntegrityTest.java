@@ -12,14 +12,17 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataIntegrityViolationException;
 
+// Tests for section 5.2: the database itself rejects bad data, even if the app code is bypassed.
 @DisplayName("Section 5.2: Database Integrity")
 class DatabaseIntegrityTest extends ApiTest {
 
+    // Ids and times shared by the tests.
     private long customer;
     private long machine;
     private OffsetDateTime start;
     private OffsetDateTime end;
 
+    // Runs before each test: adds one customer and one machine, and picks a one-hour slot tomorrow.
     @BeforeEach
     void setup() {
         customer = addCustomer("integrity.customer@example.com");
@@ -30,6 +33,7 @@ class DatabaseIntegrityTest extends ApiTest {
         end = start.plusHours(1);
     }
 
+    // Inserts a reservation row with plain SQL, skipping the app code, so the database rules can be tested.
     private long insertReservation(
             long customerId,
             Long machineId,

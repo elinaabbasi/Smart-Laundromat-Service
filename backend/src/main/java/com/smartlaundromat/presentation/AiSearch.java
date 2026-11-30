@@ -17,15 +17,17 @@ import org.springframework.web.bind.annotation.RestController;
 public class AiSearch {
     private final AiSearchService search;
 
+    // Spring supplies what this class needs.
     public AiSearch(AiSearchService search) {
         this.search = search;
     }
 
+    // Turns a sentence into search filters and returns the matching machines.
     @PostMapping("/search")
     public AiSearchService.Result search(@Valid @RequestBody SearchRequest request) {
         return search.search(request.query());
     }
 
-    // A blank or very long request is rejected with 400 before it reaches the AI
+    // A blank or very long request is rejected with 400 before it reaches the AI.
     public record SearchRequest(@NotBlank @Size(max = 300) String query) {}
 }

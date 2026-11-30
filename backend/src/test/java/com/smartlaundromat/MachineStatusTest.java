@@ -23,15 +23,19 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
+// Tests for UC5: machine statuses, and how they affect what customers can book.
 @DisplayName("UC5: Machine Status Simulation")
 class MachineStatusTest extends ApiTest {
 
+    // The test accounts and the machine whose status the tests change.
     static final String ADMIN = "status.admin@example.com";
     static final String CUSTOMER = "status.customer@example.com";
     static final String MACHINE_NAME = "Test Washer Status";
 
+    // The machine under test.
     long washer;
 
+    // Runs before each test: adds an admin, a customer and one available washer.
     @BeforeEach
     void setUp() {
         addAccount("Status Admin", ADMIN, "ADMIN");
@@ -39,6 +43,7 @@ class MachineStatusTest extends ApiTest {
         washer = addMachine(MACHINE_NAME, "WASHER", "AVAILABLE");
     }
 
+    // The JSON an admin sends to update the washer, with the given status.
     String machineBody(String machineStatus) {
         return """
                 {
@@ -49,6 +54,7 @@ class MachineStatusTest extends ApiTest {
                 """.formatted(MACHINE_NAME, machineStatus);
     }
 
+    // Asks the app to change the washer's status, signed in as the admin.
     ResultActions changeStatus(String machineStatus) throws Exception {
         return api.perform(put("/api/admin/machines/" + washer)
                 .with(user(ADMIN).roles("ADMIN"))
@@ -57,6 +63,7 @@ class MachineStatusTest extends ApiTest {
                 .content(machineBody(machineStatus)));
     }
 
+    // Reads the status straight from the database.
     String storedStatus(long machineId) {
         return database.sql("""
                 SELECT status FROM machines WHERE id = :id
@@ -66,6 +73,7 @@ class MachineStatusTest extends ApiTest {
                 .single();
     }
 
+    // Checks the status in the database and in what a customer sees through the API.
     void verifyMachineStatus(String expectedStatus) throws Exception {
         assertThat(storedStatus(washer)).isEqualTo(expectedStatus);
 

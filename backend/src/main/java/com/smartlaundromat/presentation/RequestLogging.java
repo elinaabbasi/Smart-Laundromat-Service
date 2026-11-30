@@ -36,6 +36,7 @@ class RequestLogging extends OncePerRequestFilter {
     }
 
     @Override
+    // Only API requests are logged.
     protected boolean shouldNotFilter(HttpServletRequest request) {
         // Skip the static page and the container health check so the log stays readable.
         return !request.getRequestURI().startsWith("/api/");

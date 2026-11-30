@@ -29,9 +29,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
+// Tests for sections 5.4 and 5.5: roles, injection attempts and sensitive data.
 @DisplayName("Sections 5.4 and 5.5: Application Security")
 class SecurityTest extends ApiTest {
 
+    // A normal customer and an admin, used across the tests.
     private static final String CUSTOMER =
             "security.customer@example.com";
 
@@ -40,6 +42,7 @@ class SecurityTest extends ApiTest {
 
     private long machine;
 
+    // Runs before each test: adds a customer, an admin and a washer.
     @BeforeEach
     void setup() {
         addCustomer(CUSTOMER);

@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+// Tests for UC2: listing, filtering and selecting machines.
 @DisplayName("UC2: Search and select a machine")
 class MachinesTest extends ApiTest {
 

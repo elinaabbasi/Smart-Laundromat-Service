@@ -24,17 +24,21 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 
+// Tests for UC8: the admin dashboard and adding, updating and deactivating machines (with refunds).
 @DisplayName("UC8: Administration")
 class AdminDashboardTest extends ApiTest {
+    // The two accounts every test starts with.
     static final String ADMIN = "admin.tester@example.com";
     static final String CUSTOMER = "plain.customer@example.com";
 
+    // Runs before each test: adds one admin and one customer.
     @BeforeEach
     void setUp() {
         addAccount("Admin Tester", ADMIN, "ADMIN");
         addCustomer(CUSTOMER);
     }
 
+    // Sends an add or update request for a machine, signed in as the admin.
     ResultActions saveMachine(String path, String method, String json) throws Exception {
         var request = method.equals("PUT") ? put(path) : post(path);
         return api.perform(request.with(user(ADMIN).roles("ADMIN")).with(csrf())

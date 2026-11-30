@@ -30,13 +30,16 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 
+// Tests for UC4: successful and declined payments, and payment failures.
 @DisplayName("UC4: Payment")
 class PaymentsTest extends ApiTest {
+    // The customer who pays in these tests.
     static final String CUSTOMER = "payer@example.com";
 
     long washer;
     long dryer;
 
+    // Runs before each test: adds a customer, a washer and a dryer.
     @BeforeEach
     void setUp() {
         addCustomer(CUSTOMER);
@@ -44,6 +47,7 @@ class PaymentsTest extends ApiTest {
         dryer = addMachine("Test Dryer Pay", "DRYER", "AVAILABLE");
     }
 
+    // The newest payment on a machine, with its reservation status, read from the database.
     Map<String, Object> latestPayment(long machineId) {
         return database.sql("""
                 SELECT p.amount_cents, p.currency, p.status, p.stripe_payment_intent_id, r.status AS reservation_status

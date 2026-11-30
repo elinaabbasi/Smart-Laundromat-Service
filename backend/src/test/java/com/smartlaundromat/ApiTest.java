@@ -33,21 +33,28 @@ import org.springframework.transaction.annotation.Transactional;
 @AutoConfigureMockMvc
 @Transactional
 abstract class ApiTest {
+    // The password every test account is created with.
     static final String PASSWORD = "password123";
+    // The Stripe test card that is always declined.
     static final String DECLINED_CARD = "pm_card_visa_chargeDeclined";
 
+    // Sends fake HTTP requests to the app without starting a real server.
     @Autowired
     MockMvc api;
 
+    // Lets the tests read and write the database directly.
     @Autowired
     JdbcClient database;
 
+    // Hashes passwords the same way the app does.
     @Autowired
     PasswordEncoder passwords;
 
+    // Stripe is replaced by a fake, set up in fakeStripe below.
     @MockitoBean
     PaymentGateway stripe;
 
+    // Runs before each test: the fake Stripe approves the normal test card and declines the declined one.
     @BeforeEach
     void fakeStripe() {
         when(stripe.createCustomer(any(), any(), any())).thenReturn("cus_test");
@@ -57,6 +64,8 @@ abstract class ApiTest {
                 .thenReturn(new PaymentGateway.Result(false, "pi_test_declined"));
     }
 
+    // Test helpers that add data straight to the database.
+    // Adds an account with the given role and returns its id.
     long addAccount(String name, String email, String role) {
         return database.sql("""
                 INSERT INTO customers (name, email, password_hash, role)
@@ -71,10 +80,12 @@ abstract class ApiTest {
                 .single();
     }
 
+    // Adds a customer account and returns its id.
     long addCustomer(String email) {
         return addAccount("Test Customer", email, "CUSTOMER");
     }
 
+    // Adds a machine and returns its id.
     long addMachine(String name, String type, String status) {
         return database.sql("""
                 INSERT INTO machines (name, type, status)
@@ -93,6 +104,7 @@ abstract class ApiTest {
         return Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
     }
 
+    // Books a machine as this customer, paying with the given Stripe test card.
     ResultActions reserve(String email, long machineId, Instant startsAt, Instant endsAt, String card)
             throws Exception {
         String body = """
@@ -105,6 +117,7 @@ abstract class ApiTest {
                 .content(body));
     }
 
+    // The same, with the test card that is approved.
     ResultActions reserve(String email, long machineId, Instant startsAt, Instant endsAt) throws Exception {
         return reserve(email, machineId, startsAt, endsAt, "pm_card_visa");
     }
