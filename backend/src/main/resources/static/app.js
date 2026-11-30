@@ -2,6 +2,10 @@ const get = (id) => document.getElementById(id);
 
 const signInForm = get('sign-in-form');
 const registerForm = get('register-form');
+const accountChanges = typeof BroadcastChannel === 'function'
+  ? new BroadcastChannel('laundromat-account')
+  : null;
+let accountLoad;
 
 function formatLabel(value) {
   return value.replaceAll('_', ' ').toLowerCase()
@@ -25,6 +29,17 @@ function showSignIn(message = '') {
   get('sign-in-panel').hidden = false;
   showMessage('sign-in-error');
   showMessage('sign-in-notice', message);
+}
+
+function clearDashboard() {
+  showMessage('account-name');
+  get('reservation-list').replaceChildren();
+  get('notification-list').replaceChildren();
+  get('ai-query').value = '';
+  get('reservation-form').reset();
+  get('admin-machine-list').replaceChildren();
+  get('admin-reservation-list').replaceChildren();
+  get('admin-payment-list').replaceChildren();
 }
 
 function formatPaymentAmount(payment) {
@@ -148,6 +163,11 @@ function showDashboard(account, isAdmin) {
 }
 
 async function loadAccount() {
+  accountLoad?.abort();
+  accountLoad = new AbortController();
+  const { signal } = accountLoad;
+  const options = { cache: 'no-store', signal };
+  get('dashboard').hidden = true;
   get('account').hidden = true;
   get('loading').hidden = false;
   get('retry').hidden = true;
@@ -155,7 +175,7 @@ async function loadAccount() {
   showMessage('loading-message', 'Loading your account…');
 
   try {
-    const session = await fetch('/api/session', { cache: 'no-store' });
+    const session = await fetch('/api/session', options);
     if (session.status === 401) {
       showSignIn();
       return;
@@ -164,14 +184,16 @@ async function loadAccount() {
     const { role } = await session.json();
     const isAdmin = role === 'ADMIN';
     const page = isAdmin ? '/api/admin' : '/api/reservations';
-    const response = await fetch(page, { cache: 'no-store' });
+    const response = await fetch(page, options);
     if (response.status === 401) {
       showSignIn();
       return;
     }
     if (!response.ok) throw new Error();
-    showDashboard(await response.json(), isAdmin);
+    const account = await response.json();
+    if (!signal.aborted) showDashboard(account, isAdmin);
   } catch {
+    if (signal.aborted) return;
     showMessage('loading-message');
     showMessage('loading-error', 'We could not load your account. Please try again.');
     get('retry').hidden = false;
@@ -234,8 +256,12 @@ function adminMachineCard(machine) {
       if (action === 'deactivate' && (response.status === 502 || response.status === 503)) {
         throw new Error('Stripe could not refund this machine’s reservations, so it is still active. Please try again.');
       }
-      if (response.status === 401 || response.status === 403) {
-        throw new Error('Your session may have expired. Sign in again to manage machines.');
+      if (response.status === 401) {
+        throw new Error('Your session ended. Sign in again to manage machines.');
+      }
+      if (response.status === 403) {
+        const problem = await response.json().catch(() => null);
+        throw new Error(problem?.detail ?? 'The current account cannot manage machines.');
       }
       if (!response.ok) throw new Error('Could not save the machine. Please try again.');
       const saved = await response.json();
@@ -401,6 +427,7 @@ signInForm.addEventListener('submit', async (event) => {
     if (!response.ok) throw new Error('We could not sign you in. Please try again.');
 
     signInForm.reset();
+    accountChanges?.postMessage(null);
     await loadAccount();
   } catch (error) {
     showMessage('sign-in-error', error instanceof TypeError ? 'Could not connect. Please try again.' : error.message);
@@ -419,15 +446,10 @@ get('sign-out').addEventListener('click', async (event) => {
     const response = await submitWithCsrf('/api/logout');
     if (!response.ok) throw new Error();
 
-    showMessage('account-name');
-    get('reservation-list').replaceChildren();
-    get('notification-list').replaceChildren();
-    get('ai-query').value = '';
-    get('reservation-form').reset();
-    get('admin-machine-list').replaceChildren();
-    get('admin-reservation-list').replaceChildren();
-    get('admin-payment-list').replaceChildren();
+    accountLoad?.abort();
+    clearDashboard();
     showSignIn('You have signed out.');
+    accountChanges?.postMessage(null);
     get('sign-in-email').focus();
   } catch {
     showMessage('sign-out-error', 'We could not sign you out. Please try again.');
@@ -793,4 +815,8 @@ reservationForm.addEventListener('submit', async (event) => {
   }
 });
 
+accountChanges?.addEventListener('message', () => {
+  clearDashboard();
+  loadAccount();
+});
 loadAccount();
