@@ -1,4 +1,5 @@
 services:
+  # PostgreSQL database.
   db:
     image: postgres:17
     environment:
@@ -9,16 +10,19 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - laundromat-data:/var/lib/postgresql/data
+    # Healthy once the database accepts connections.
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U laundromat -d laundromat"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  # The Spring Boot app. It serves the web page and the API on port 8080.
   backend:
     build: ./backend
     ports:
       - "8080:8080"
+    # Settings for the app. The keys come from your environment or a .env file, never from the code.
     environment:
       DB_URL: jdbc:postgresql://db:5432/laundromat
       DB_USER: laundromat
@@ -26,9 +30,11 @@ services:
       STRIPE_TEST_SECRET_KEY: ${STRIPE_TEST_SECRET_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
+    # Start the database first and wait until it is healthy.
     depends_on:
       db:
         condition: service_healthy
+    # Healthy once /actuator/health reports UP.
     healthcheck:
       test: ["CMD-SHELL", "curl -fs http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
       interval: 10s

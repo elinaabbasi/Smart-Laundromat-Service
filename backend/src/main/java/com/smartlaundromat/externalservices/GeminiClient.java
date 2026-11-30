@@ -25,13 +25,14 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
-// UC10: Talks to Google's Gemini API
+// UC10: Talks to Google's Gemini API.
 @Component
 class GeminiClient implements AiClient {
     private static final Logger log = LoggerFactory.getLogger(GeminiClient.class);
+    // Reads the JSON text that Gemini sends back.
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    // Stop trying more models once this much time has passed, so a customer never waits long
+    // Stop trying more models once this much time has passed, so a customer never waits long.
     private static final Duration MAX_WAIT = Duration.ofSeconds(15);
 
     // Instructions for the AI. The customer's text is sent separately, and is never part of these.
@@ -61,6 +62,7 @@ class GeminiClient implements AiClient {
     private final List<String> models;
     private final RestClient gemini;
 
+    // The API key and the model names come from application.properties.
     GeminiClient(RestClient.Builder builder,
             @Value("${laundromat.gemini.api-key}") String apiKey,
             @Value("${laundromat.gemini.model}") String model,
@@ -72,7 +74,7 @@ class GeminiClient implements AiClient {
                 .filter(name -> !name.isEmpty())
                 .distinct()
                 .toList();
-        // Give up on a slow connection or reply instead of making the customer wait forever
+        // Give up on a slow connection or reply instead of making the customer wait forever.
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
         var requests = new JdkClientHttpRequestFactory(http);
         requests.setReadTimeout(Duration.ofSeconds(8));
@@ -83,6 +85,8 @@ class GeminiClient implements AiClient {
     }
 
     @Override
+    // Asks Gemini to turn the customer's sentence into search filters.
+    // Throws AI_UNAVAILABLE if no model can answer.
     public SearchFilters interpretSearch(String question) {
         if (apiKey.isBlank()) {
             throw unavailable("AI search is not set up on this server. Use the filters instead.");
@@ -103,7 +107,7 @@ class GeminiClient implements AiClient {
         throw unavailable("AI search is unavailable right now. Use the filters instead.");
     }
 
-    // Sends one request to one model and turns the answer into SearchFilters
+    // Sends one request to one model and turns the answer into SearchFilters.
     private SearchFilters ask(String modelName, String question) {
         Map<String, Object> request = Map.of(
                 "systemInstruction", Map.of("parts", List.of(Map.of("text", INSTRUCTIONS))),
@@ -123,6 +127,7 @@ class GeminiClient implements AiClient {
     // Gemini's answer is JSON inside JSON. candidates[0].content.parts[0].text holds the filters.
     private static SearchFilters readFilters(JsonNode reply) {
         if (reply != null) {
+            // Take the first part that is real text. Skip Gemini's own reasoning parts.
             for (JsonNode part : reply.path("candidates").path(0).path("content").path("parts")) {
                 String text = part.path("text").asText("");
                 if (part.path("thought").asBoolean(false) || text.isBlank()) {
@@ -131,6 +136,7 @@ class GeminiClient implements AiClient {
                 try {
                     JsonNode filters = JSON.readTree(text);
 
+                    // Keep only the statuses that are plain text.
                     List<String> statuses = new ArrayList<>();
                     for (JsonNode status : filters.path("statuses")) {
                         if (status.isTextual()) {
@@ -148,18 +154,19 @@ class GeminiClient implements AiClient {
         throw unavailable("AI search could not understand the reply. Use the filters instead.");
     }
 
-    // Anything that is not plain text (a list, a number, a missing value) counts as "no preference"
+    // Anything that is not plain text (a list, a number, a missing value) counts as "no preference".
     private static String textOrNull(JsonNode value) {
         return value.isTextual() ? value.asText() : null;
     }
 
-    // For the log: the HTTP status if there was one, otherwise the kind of failure (such as a timeout)
+    // For the log: the HTTP status if there was one, otherwise the kind of failure (such as a timeout).
     private static String reason(Exception error) {
         return error instanceof RestClientResponseException response
                 ? "HTTP " + response.getStatusCode().value()
                 : error.getClass().getSimpleName();
     }
 
+    // Same error for every AI failure. The page then tells the customer to use the filters.
     private static ApplicationException unavailable(String message) {
         return new ApplicationException(Reason.AI_UNAVAILABLE, message);
     }

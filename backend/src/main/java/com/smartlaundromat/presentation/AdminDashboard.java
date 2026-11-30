@@ -23,46 +23,56 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+// Admin-only API: dashboard, summary and machine management.
+// SecurityConfig limits /api/admin to the ADMIN role.
 @RestController
 @RequestMapping("/api/admin")
 public class AdminDashboard {
     private final AdminService admin;
 
+    // Spring supplies what this class needs.
     public AdminDashboard(AdminService admin) {
         this.admin = admin;
     }
 
+    // The dashboard: machines, reservations and payments.
     @GetMapping
     public AdminDashboardView dashboard(Principal account) {
         return admin.dashboard(account.getName());
     }
 
+    // The summary counts.
     @GetMapping("/summary")
     public Summary summary() {
         return admin.summary();
     }
 
+    // Adds a machine. Returns 201.
     @PostMapping("/machines")
     @ResponseStatus(HttpStatus.CREATED)
     public Details addMachine(@Valid @RequestBody MachineRequest request) {
         return admin.addMachine(request.name(), request.type(), request.status());
     }
 
+    // Updates a machine's name, type and status.
     @PutMapping("/machines/{id}")
     public Details updateMachine(@PathVariable long id, @Valid @RequestBody MachineRequest request) {
         return admin.updateMachine(id, request.name(), request.type(), request.status());
     }
 
+    // Deactivates a machine, then cancels and refunds its upcoming reservations.
     @PostMapping("/machines/{id}/deactivate")
     public Details deactivateMachine(@PathVariable long id) {
         return admin.deactivateMachine(id);
     }
 
+    // Makes a machine bookable again.
     @PostMapping("/machines/{id}/reactivate")
     public Details reactivateMachine(@PathVariable long id) {
         return admin.reactivateMachine(id);
     }
 
+    // The fields an admin sends for a machine. The annotations check them before the code runs.
     public record MachineRequest(
             @NotBlank @Size(max = 100) String name,
             @NotNull @Pattern(regexp = "WASHER|DRYER", message = "Choose WASHER or DRYER.") String type,

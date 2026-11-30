@@ -11,6 +11,7 @@
 </head>
 
 <body>
+  <!-- Shown while the account loads. -->
   <main id="loading" class="loading-panel">
     <div class="brand">Smart Laundromat</div>
     <p id="loading-message" role="status">Loading your account…</p>
@@ -19,6 +20,7 @@
     <noscript>Enable JavaScript to use your account.</noscript>
   </main>
 
+  <!-- Sign-in and register panels. -->
   <main id="account" class="account-shell" hidden>
     <header class="brand account-brand">Smart Laundromat</header>
 
@@ -62,6 +64,7 @@
   </main>
 
   <div id="dashboard" class="dashboard" hidden>
+    <!-- Dashboard, shown after sign-in. app.js shows the admin or customer sections. -->
     <header class="dashboard-header">
       <div class="brand">Smart Laundromat</div>
       <button id="sign-out" type="button" class="secondary">Sign out</button>
@@ -71,6 +74,7 @@
       <p id="account-name" class="intro" hidden></p>
       <p id="sign-out-error" class="error" role="alert" hidden></p>
 
+      <!-- Admin: summary counts. -->
       <section id="admin-summary" aria-labelledby="admin-summary-title" hidden>
         <h2 id="admin-summary-title">Summary</h2>
         <p id="admin-summary-error" class="error" role="alert" hidden></p>
@@ -90,6 +94,7 @@
         </dl>
       </section>
 
+      <!-- Admin: manage machines. -->
       <section id="admin-machines" aria-labelledby="admin-machines-title" hidden>
         <div class="admin-machines-header">
           <h2 id="admin-machines-title">Manage machines</h2>
@@ -100,6 +105,7 @@
         <div id="admin-machine-list" class="machine-grid"></div>
       </section>
 
+      <!-- Admin: all reservations. -->
       <section id="admin-reservations" aria-labelledby="admin-reservations-title" hidden>
         <h2 id="admin-reservations-title">Reservations</h2>
         <p id="admin-reservations-empty" class="empty" hidden>No reservations yet.</p>
@@ -120,6 +126,7 @@
         </div>
       </section>
 
+      <!-- Admin: all payment attempts. -->
       <section id="admin-payments" aria-labelledby="admin-payments-title" hidden>
         <h2 id="admin-payments-title">Payments</h2>
         <p id="admin-payments-empty" class="empty" hidden>No payments recorded yet.</p>
@@ -268,6 +275,7 @@
 
 
 
+      <!-- UC1: the customer's own reservations. -->
       <section id="customer-reservations" hidden>
         <h2>My Reservations</h2>
         <p id="empty-reservations" class="empty">You don’t have any reservations yet.</p>
@@ -276,6 +284,7 @@
     </main>
   </div>
 
+  <!-- Templates: app.js copies these to build each machine card and table row. -->
   <template id="admin-machine-template">
     <article class="machine-card admin-machine">
       <h3></h3>

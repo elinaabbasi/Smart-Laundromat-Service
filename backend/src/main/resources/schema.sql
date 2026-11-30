@@ -1,3 +1,4 @@
+-- Customers and admins who can sign in. Passwords are stored only as hashes.
 CREATE TABLE IF NOT EXISTS customers (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
@@ -5,11 +6,14 @@ CREATE TABLE IF NOT EXISTS customers (
     password_hash VARCHAR(255) NOT NULL
 );
 
+-- The role decides what a person may do. New accounts are customers.
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS role VARCHAR(8) NOT NULL DEFAULT 'CUSTOMER'
     CHECK (role IN ('CUSTOMER', 'ADMIN'));
 
+-- The customer id in Stripe test mode.
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS stripe_test_customer_id TEXT;
 
+-- Reservations. The status is Confirmed, Payment Failed or Cancelled.
 CREATE TABLE IF NOT EXISTS reservations (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     customer_id BIGINT NOT NULL REFERENCES customers(id),
@@ -19,6 +23,7 @@ CREATE TABLE IF NOT EXISTS reservations (
     status VARCHAR(30) NOT NULL DEFAULT 'Confirmed'
 );
 
+-- Speeds up finding a customer reservations in time order.
 CREATE INDEX IF NOT EXISTS reservations_customer_start
     ON reservations (customer_id, starts_at);
 
@@ -38,9 +43,11 @@ CREATE TABLE IF NOT EXISTS machines (
         ))
 );
 
+-- active is false for a deactivated machine, which customers see as UNAVAILABLE.
 ALTER TABLE machines ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- Seed an empty inventory. Renaming a sample machine must not recreate it on restart.
+-- Add the sample machines only if the table is empty.
 INSERT INTO machines (name, type, status)
 SELECT name, type, status
 FROM (VALUES
@@ -55,6 +62,7 @@ FROM (VALUES
 WHERE NOT EXISTS (SELECT 1 FROM machines)
 ON CONFLICT (name) DO NOTHING;
 
+-- Speeds up filtering machines by type and status.
 CREATE INDEX IF NOT EXISTS machines_type_status
     ON machines (type, status);
 
@@ -66,12 +74,14 @@ ADD COLUMN IF NOT EXISTS machine_id BIGINT
 REFERENCES machines(id);
 
 -- Link existing reservations to their matching machines.
+-- Old rows only have the machine name, so look up each machine id.
 UPDATE reservations r
 SET machine_id = m.id
 FROM machines m
 WHERE r.machine = m.name
   AND r.machine_id IS NULL;
 
+-- Every reservation now has a machine, so the column is required.
 ALTER TABLE reservations
     ALTER COLUMN machine_id SET NOT NULL;
 
@@ -98,6 +108,7 @@ BEGIN
 END;
 ';
 
+-- One row for every payment attempt on a reservation.
 CREATE TABLE IF NOT EXISTS reservation_payments (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     reservation_id BIGINT NOT NULL REFERENCES reservations(id),
@@ -107,12 +118,15 @@ CREATE TABLE IF NOT EXISTS reservation_payments (
     attempted_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Speeds up finding the latest payment for a reservation.
 CREATE INDEX IF NOT EXISTS reservation_payments_latest
     ON reservation_payments (reservation_id, id DESC);
 
+-- A reservation can have at most one successful payment.
 CREATE UNIQUE INDEX IF NOT EXISTS reservation_payments_one_success
     ON reservation_payments (reservation_id) WHERE status = 'SUCCEEDED';
 
+-- The payment id in Stripe. It is needed to refund the payment.
 ALTER TABLE reservation_payments
     ADD COLUMN IF NOT EXISTS stripe_payment_intent_id TEXT;
 
@@ -126,6 +140,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Speeds up loading a customer newest notifications.
 CREATE INDEX IF NOT EXISTS notifications_customer_created
     ON notifications (customer_id, created_at DESC);
 

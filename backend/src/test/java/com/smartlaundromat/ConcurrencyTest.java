@@ -29,21 +29,27 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+// Tests for section 5.3: bookings made at the same moment must never double-book a machine.
+// These tests commit their data for real, so they clean up after themselves.
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @DisplayName("Section 5.3: Transactions and Concurrency")
 class ConcurrencyTest extends ApiTest {
 
+    // The ids of everything a test creates, so cleanup deletes exactly those rows.
     private final List<Long> customerIds = new ArrayList<>();
     private final List<Long> machineIds = new ArrayList<>();
 
+    // Two customers who book at the same time. The suffix keeps this run's data unique.
     private String firstEmail;
     private String secondEmail;
     private String suffix;
 
+    // The machine they compete for, and the one-hour slot they both want.
     private long machine;
     private Instant start;
     private Instant end;
 
+    // Runs before each test: creates two customers and one machine, and picks a one-hour slot tomorrow.
     @BeforeEach
     void setup() {
         suffix = UUID.randomUUID().toString();
@@ -57,6 +63,7 @@ class ConcurrencyTest extends ApiTest {
         end = start.plusSeconds(3600);
     }
 
+    // Adds a customer and remembers its id for cleanup.
     private String createCustomer(String label) {
         String email = "concurrency." + label + "."
                 + suffix + "@example.com";
@@ -65,6 +72,7 @@ class ConcurrencyTest extends ApiTest {
         return email;
     }
 
+    // Adds a machine and remembers its id for cleanup.
     private long createMachine(String label) {
         long id = addMachine(
                 "Concurrency " + label + " " + suffix,
@@ -75,6 +83,7 @@ class ConcurrencyTest extends ApiTest {
         return id;
     }
 
+    // Tries one booking and returns the HTTP status.
     private int bookingStatus(
             String email,
             long machineId,
@@ -87,12 +96,15 @@ class ConcurrencyTest extends ApiTest {
                 .getStatus();
     }
 
+    // Runs all the requests at the same moment on separate threads.
+    // Returns each request's HTTP status.
     private List<Integer> runTogether(
             List<Callable<Integer>> requests) throws Exception {
 
         ExecutorService executor =
                 Executors.newFixedThreadPool(requests.size());
 
+        // ready counts the threads that are waiting. startSignal lets them all go at once.
         CountDownLatch ready =
                 new CountDownLatch(requests.size());
 
@@ -138,6 +150,7 @@ class ConcurrencyTest extends ApiTest {
         }
     }
 
+    // How many Confirmed reservations this machine has.
     private long confirmedReservations(long machineId) {
         return database.sql("""
                 SELECT COUNT(*)
@@ -150,6 +163,7 @@ class ConcurrencyTest extends ApiTest {
                 .single();
     }
 
+    // How many successful payments belong to this machine.
     private long successfulPayments(long machineId) {
         return database.sql("""
                 SELECT COUNT(*)
@@ -164,6 +178,7 @@ class ConcurrencyTest extends ApiTest {
                 .single();
     }
 
+    // All reservations for this machine, whatever their status.
     private long totalReservations(long machineId) {
         return database.sql("""
                 SELECT COUNT(*)
@@ -175,6 +190,7 @@ class ConcurrencyTest extends ApiTest {
                 .single();
     }
 
+    // All payment attempts for this machine.
     private long totalPayments(long machineId) {
         return database.sql("""
                 SELECT COUNT(*)
@@ -371,6 +387,7 @@ class ConcurrencyTest extends ApiTest {
         assertThat(notifications).isZero();
     }
 
+    // These tests commit for real, so nothing is rolled back automatically. Delete the test data here.
     @AfterEach
     void cleanup() {
         // Delete only the records created by this test.

@@ -7,14 +7,17 @@ import com.smartlaundromat.model.Notification;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+// Database access for notifications.
 @Repository
 public class NotificationRepository {
     private final JdbcClient database;
 
+    // Spring supplies the database connection.
     public NotificationRepository(JdbcClient database) {
         this.database = database;
     }
 
+    // The customer's newest notifications, newest first.
     public List<Notification> findRecentForCustomer(String email, int limit) {
         return database.sql("""
                 SELECT n.id, n.message, n.created_at
@@ -30,6 +33,7 @@ public class NotificationRepository {
                 .list();
     }
 
+    // Saves a notification for a customer.
     public void save(long customerId, String message) {
         database.sql("""
                 INSERT INTO notifications (customer_id, message, created_at)

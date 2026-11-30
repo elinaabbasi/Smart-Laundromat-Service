@@ -7,14 +7,19 @@ import com.smartlaundromat.model.AccountCredentials;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+// Database access for customer accounts.
+// Every query uses named parameters, so user input cannot change the SQL.
 @Repository
 public class AccountRepository {
     private final JdbcClient database;
 
+    // Spring supplies the database connection.
     public AccountRepository(JdbcClient database) {
         this.database = database;
     }
 
+    // Adds a customer. Returns false if the email is already taken.
+    // ON CONFLICT DO NOTHING means a duplicate email adds no row.
     public boolean createCustomer(String name, String email, String passwordHash) {
         return database.sql("""
                 INSERT INTO customers (name, email, password_hash, role)
@@ -27,6 +32,7 @@ public class AccountRepository {
                 .update() > 0;
     }
 
+    // Looks up the sign-in details for an email.
     public Optional<AccountCredentials> findCredentials(String email) {
         return database.sql("SELECT email, password_hash, role FROM customers WHERE email = :email")
                 .param("email", email)
@@ -34,6 +40,7 @@ public class AccountRepository {
                 .optional();
     }
 
+    // The customer's display name.
     public String getName(String email) {
         return database.sql("SELECT name FROM customers WHERE email = :email")
                 .param("email", email)
@@ -41,6 +48,8 @@ public class AccountRepository {
                 .single();
     }
 
+    // Reads the customer and locks their row until checkout ends,
+    // so two checkouts for the same customer run one after the other.
     public CheckoutCustomer lockForCheckout(String email) {
         return database.sql("""
                 SELECT id, name, email, stripe_test_customer_id
@@ -53,6 +62,7 @@ public class AccountRepository {
                 .single();
     }
 
+    // Remembers the customer's Stripe test id.
     public void saveStripeCustomerId(long customerId, String stripeId) {
         database.sql("UPDATE customers SET stripe_test_customer_id = :stripeId WHERE id = :id")
                 .param("stripeId", stripeId)
@@ -60,5 +70,6 @@ public class AccountRepository {
                 .update();
     }
 
+    // The customer details that checkout needs.
     public record CheckoutCustomer(long id, String name, String email, String stripeTestCustomerId) {}
 }

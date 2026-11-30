@@ -15,10 +15,13 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+// Tests for UC9: the admin summary counts.
 @DisplayName("UC9: Analytics")
 class AnalyticsSummaryTest extends ApiTest {
+    // The admin who reads the summary.
     static final String ADMIN = "summary.admin@example.com";
 
+    // Gets the summary as the admin. The tests compare it before and after adding data.
     JsonNode summary() throws Exception {
         String json = api.perform(get("/api/admin/summary").with(user(ADMIN).roles("ADMIN")))
                 .andExpect(status().isOk())

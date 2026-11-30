@@ -1,26 +1,36 @@
+// Smart Laundromat page script.
+// It handles sign-in, the customer pages (machines, reservations, notifications) and the admin dashboard.
+// get(id) is a short way to find an element by its id.
 const get = (id) => document.getElementById(id);
 
+// The sign-in and register forms.
 const signInForm = get('sign-in-form');
 const registerForm = get('register-form');
+// Tells other open tabs when someone signs in or out, so they refresh too.
 const accountChanges = typeof BroadcastChannel === 'function'
   ? new BroadcastChannel('laundromat-account')
   : null;
+// The account request in progress, so an older one can be cancelled.
 let accountLoad;
 
+// Turns a value like IN_USE into "In Use" for display.
 function formatLabel(value) {
   return value.replaceAll('_', ' ').toLowerCase()
     .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
+// Shows a message in the element with this id. An empty message hides it.
 function showMessage(id, message = '') {
   setMessage(get(id), message);
 }
 
+// The same, for an element we already have.
 function setMessage(element, message = '') {
   element.textContent = message;
   element.hidden = !message;
 }
 
+// Shows the sign-in panel, with an optional message.
 function showSignIn(message = '') {
   get('loading').hidden = true;
   get('dashboard').hidden = true;
@@ -31,6 +41,7 @@ function showSignIn(message = '') {
   showMessage('sign-in-notice', message);
 }
 
+// Empties the dashboard so one person's data is never shown to the next person.
 function clearDashboard() {
   showMessage('account-name');
   get('reservation-list').replaceChildren();
@@ -42,6 +53,7 @@ function clearDashboard() {
   get('admin-payment-list').replaceChildren();
 }
 
+// Formats an amount in cents as money, for example $5.00.
 function formatPaymentAmount(payment) {
   return new Intl.NumberFormat('en-CA', {
     style: 'currency',
@@ -49,6 +61,7 @@ function formatPaymentAmount(payment) {
   }).format(payment.amountCents / 100);
 }
 
+// Shows a reservation's start and end time in the user's own time zone.
 function showReservationTime(row, reservation) {
   const start = new Date(reservation.startsAt);
   const end = new Date(reservation.endsAt);
@@ -57,6 +70,7 @@ function showReservationTime(row, reservation) {
   startTime.dateTime = reservation.startsAt;
   endTime.dateTime = reservation.endsAt;
 
+  // A booking that crosses midnight shows the date on both times.
   if (localDateValue(start) !== localDateValue(end)) {
     const dateOptions = { dateStyle: 'medium', timeStyle: 'short' };
     startTime.textContent = start.toLocaleString(undefined, dateOptions);
@@ -64,10 +78,12 @@ function showReservationTime(row, reservation) {
     return;
   }
 
+  // A same-day booking shows the date once, then the start and end times.
   const timeOptions = { hour: 'numeric', minute: '2-digit' };
   const sameOffset = start.getTimezoneOffset() === end.getTimezoneOffset();
   if (!sameOffset) timeOptions.timeZoneName = 'short';
   const startLabel = start.toLocaleTimeString('en-US', timeOptions).replace(/\s/g, ' ');
+  // Leave AM or PM off the start time when it matches the end time, for example 2:00 to 3:30 PM.
   const samePeriod = (start.getHours() < 12) === (end.getHours() < 12);
   startTime.textContent = sameOffset && samePeriod ? startLabel.replace(/ [AP]M$/, '') : startLabel;
   endTime.textContent = end.toLocaleTimeString('en-US', timeOptions).replace(/\s/g, ' ');
@@ -76,11 +92,13 @@ function showReservationTime(row, reservation) {
   row.querySelector('.reservation-time').replaceChildren(date + ' • ', startTime, '–', endTime);
 }
 
+// Shows the customer's reservations.
 function showReservations(customer) {
   const list = get('reservation-list');
   const template = get('reservation-template');
   list.replaceChildren();
 
+  // One row per reservation, copied from the page template.
   for (const reservation of customer.reservations) {
     const row = template.content.cloneNode(true);
     row.querySelector('h3').textContent = reservation.machine;
@@ -99,7 +117,7 @@ function showReservations(customer) {
 }
 
 
-// UC6: show customer's notifications
+// UC6: show the customer's notifications.
 async function loadNotifications() {
   const list = get('notification-list');
   showMessage('notification-error');
@@ -110,6 +128,7 @@ async function loadNotifications() {
     const notifications = await response.json();
 
     list.replaceChildren();
+    // One list item per notification, with its time.
     for (const notification of notifications) {
       const item = document.createElement('li');
 
@@ -134,6 +153,7 @@ async function loadNotifications() {
 
 
 
+// Shows the admin dashboard or the customer dashboard, depending on the role.
 function showDashboard(account, isAdmin) {
   const heading = get('dashboard-title');
   heading.textContent = isAdmin
@@ -162,6 +182,7 @@ function showDashboard(account, isAdmin) {
   heading.focus();
 }
 
+// Checks who is signed in and loads their dashboard. Shows the sign-in page if nobody is.
 async function loadAccount() {
   accountLoad?.abort();
   accountLoad = new AbortController();
@@ -175,6 +196,7 @@ async function loadAccount() {
   showMessage('loading-message', 'Loading your account…');
 
   try {
+    // Ask the server who is signed in. A 401 means nobody is.
     const session = await fetch('/api/session', options);
     if (session.status === 401) {
       showSignIn();
@@ -183,6 +205,7 @@ async function loadAccount() {
     if (!session.ok) throw new Error();
     const { role } = await session.json();
     const isAdmin = role === 'ADMIN';
+    // Admins load the admin dashboard. Customers load their reservations.
     const page = isAdmin ? '/api/admin' : '/api/reservations';
     const response = await fetch(page, options);
     if (response.status === 401) {
@@ -191,6 +214,7 @@ async function loadAccount() {
     }
     if (!response.ok) throw new Error();
     const account = await response.json();
+    // Ignore the answer if a newer request has replaced this one.
     if (!signal.aborted) showDashboard(account, isAdmin);
   } catch {
     if (signal.aborted) return;
@@ -200,7 +224,7 @@ async function loadAccount() {
   }
 }
 
-// Spring Security requires a CSRF token for write requests.
+// Spring Security requires a CSRF token for write requests. This gets one, then sends the request.
 async function submitWithCsrf(url, body, contentType, method = 'POST') {
   const response = await fetch('/api/csrf', { cache: 'no-store' });
   if (!response.ok) throw new Error('Could not connect. Please try again.');
@@ -211,6 +235,7 @@ async function submitWithCsrf(url, body, contentType, method = 'POST') {
   return fetch(url, { method, headers, body });
 }
 
+// Builds one machine card for the admin. With no machine it is a blank form for a new one.
 function adminMachineCard(machine) {
   const card = get('admin-machine-template').content.firstElementChild.cloneNode(true);
   const title = card.querySelector('h3');
@@ -224,6 +249,7 @@ function adminMachineCard(machine) {
   const error = card.querySelector('.error');
   const url = machine ? `/api/admin/machines/${machine.id}` : '/api/admin/machines';
 
+  // Shows the Deactivate or Reactivate button.
   function showActivation(active) {
     inactiveLabel.hidden = active;
     activationButton.value = active ? 'deactivate' : 'reactivate';
@@ -231,6 +257,7 @@ function adminMachineCard(machine) {
     activationButton.hidden = false;
   }
 
+  // Fills the card with a machine's saved details.
   function showMachine(saved) {
     title.textContent = saved.name;
     fields.name.value = saved.name;
@@ -239,7 +266,9 @@ function adminMachineCard(machine) {
     showActivation(saved.active);
   }
 
+  // Saves the machine, or deactivates or reactivates it, and shows the result on the card.
   async function save(action) {
+    // No action means save the form. An action means deactivate or reactivate.
     const path = action ? `${url}/${action}` : url;
     const method = machine && !action ? 'PUT' : 'POST';
     const body = action ? undefined : JSON.stringify(Object.fromEntries(new FormData(form)));
@@ -250,6 +279,7 @@ function adminMachineCard(machine) {
 
     try {
       const response = await submitWithCsrf(path, body, action ? undefined : 'application/json', method);
+      // Turn the server's error codes into messages the admin can understand.
       if (response.status === 409) throw new Error('A machine already uses that name.');
       if (response.status === 400) throw new Error('Enter a machine name and choose a valid type and status.');
       if (response.status === 404) throw new Error('Machine not found. Reload the dashboard and try again.');
@@ -266,6 +296,7 @@ function adminMachineCard(machine) {
       if (!response.ok) throw new Error('Could not save the machine. Please try again.');
       const saved = await response.json();
 
+      // Show the result: a machine switched on or off, saved changes, or a newly added machine.
       if (action) {
         showActivation(saved.active);
         setMessage(notice, saved.active
@@ -308,6 +339,7 @@ function adminMachineCard(machine) {
   return card;
 }
 
+// The Add Machine button opens one blank card at the end of the list.
 get('admin-add-machine').addEventListener('click', () => {
   let draft = get('admin-machine-draft');
   if (!draft) {
@@ -317,6 +349,7 @@ get('admin-add-machine').addEventListener('click', () => {
   draft.querySelector('input[name="name"]').focus();
 });
 
+// Loads the summary counts for the admin dashboard.
 async function loadSummary() {
   const stats = get('admin-summary-stats');
   showMessage('admin-summary-error');
@@ -339,13 +372,16 @@ async function loadSummary() {
   }
 }
 
+// Fills in the admin dashboard: summary, machines, reservations and payments.
 function showAdminDashboard(account) {
   loadSummary();
 
+  // Machine cards.
   const machines = get('admin-machine-list');
   machines.replaceChildren();
   for (const machine of account.machines) machines.append(adminMachineCard(machine));
 
+  // Reservations table.
   const reservations = get('admin-reservation-list');
   reservations.replaceChildren();
   for (const reservation of account.reservations) {
@@ -361,6 +397,7 @@ function showAdminDashboard(account) {
   get('admin-reservations-empty').hidden = account.reservations.length > 0;
   get('admin-reservations-table').hidden = account.reservations.length === 0;
 
+  // Payments table.
   const payments = get('admin-payment-list');
   payments.replaceChildren();
   for (const payment of account.payments) {
@@ -381,6 +418,7 @@ function showAdminDashboard(account) {
   get('admin-payments-table').hidden = account.payments.length === 0;
 }
 
+// Register form: creates the account, then shows the sign-in panel.
 registerForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = get('register-button');
@@ -389,6 +427,7 @@ registerForm.addEventListener('submit', async (event) => {
   switchButton.disabled = true;
   showMessage('register-error');
 
+  // Read the form fields. Spaces around the email are removed.
   const fields = Object.fromEntries(new FormData(registerForm));
   fields.email = fields.email.trim();
 
@@ -411,6 +450,7 @@ registerForm.addEventListener('submit', async (event) => {
   }
 });
 
+// Sign-in form: signs in, then loads the dashboard.
 signInForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = get('sign-in-button');
@@ -421,6 +461,7 @@ signInForm.addEventListener('submit', async (event) => {
   showMessage('sign-in-notice');
 
   try {
+    // Spring Security expects sign-in as a normal form post.
     const fields = new URLSearchParams(new FormData(signInForm));
     const response = await submitWithCsrf('/api/login', fields);
     if (response.status === 401) throw new Error('Your email or password is incorrect.');
@@ -437,6 +478,7 @@ signInForm.addEventListener('submit', async (event) => {
   }
 });
 
+// Sign out: ends the session and clears the page.
 get('sign-out').addEventListener('click', async (event) => {
   const button = event.currentTarget;
   button.disabled = true;
@@ -458,6 +500,7 @@ get('sign-out').addEventListener('click', async (event) => {
   }
 });
 
+// These two links switch between the sign-in and register panels.
 get('show-register').addEventListener('click', () => {
   signInForm.reset();
   get('sign-in-panel').hidden = true;
@@ -472,6 +515,7 @@ get('show-sign-in').addEventListener('click', () => {
   get('sign-in-email').focus();
 });
 
+// Try loading the account again after an error.
 get('retry').addEventListener('click', loadAccount);
 
 
@@ -481,16 +525,19 @@ const reservationDate = get('reservation-date');
 const reservationStart = get('reservation-start');
 const reservationStartOccurrence = get('reservation-start-occurrence');
 const reservationForm = get('reservation-form');
+// Fallback prices, used only if the server does not send any.
 const defaultReservationPricing = {
   currency: 'CAD',
   blockMinutes: 30,
   blockRatesCents: { WASHER: 500, DRYER: 300 },
   maxBlocks: 8
 };
+// The machine the customer picked, if any.
 let selectedMachine = null;
+// Prices and limits from the server.
 let reservationPricing;
 
-// UC10: Draws the machine cards. Used by filters and AI search
+// UC10: Draws the machine cards. Used by filters and AI search.
 function showMachines(machines) {
   const list = get('machine-list');
   list.replaceChildren();
@@ -514,6 +561,7 @@ function showMachines(machines) {
     button.className = 'primary';
     button.textContent = 'Select';
 
+    // Only an available machine can be selected.
     const available = machine.status === 'AVAILABLE';
     button.disabled = !available;
 
@@ -521,6 +569,7 @@ function showMachines(machines) {
       button.textContent = 'Unavailable';
     }
 
+    // Selecting a machine opens the reservation form for it.
     button.addEventListener('click', () => {
       selectedMachine = machine;
       const heading = get('selected-machine');
@@ -538,6 +587,7 @@ function showMachines(machines) {
   }
 }
 
+// Loads the machines using the type and availability filters.
 async function loadMachines() {
   const list = get('machine-list');
   const type = get('machine-type').value;
@@ -555,6 +605,7 @@ async function loadMachines() {
   get('machine-empty').hidden = true;
   list.replaceChildren();
 
+  // Add only the filters the customer chose.
   const params = new URLSearchParams();
 
   if (type) {
@@ -583,6 +634,7 @@ async function loadMachines() {
   }
 }
 
+// Reload the list whenever a filter changes.
 get('machine-type').addEventListener(
   'change',
   loadMachines
@@ -593,7 +645,7 @@ get('available-only').addEventListener(
   loadMachines
 );
 
-// UC10: search for machines described in English
+// UC10: search for machines described in English.
 get('ai-search-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = get('ai-search-button');
@@ -608,19 +660,19 @@ get('ai-search-form').addEventListener('submit', async (event) => {
   try {
     const response = await submitWithCsrf('/api/ai/search', JSON.stringify({ query }), 'application/json');
     if (!response.ok) {
-      // server explains the problem (e.g. when AI service is unavailable)
+      // The server explains the problem, for example when the AI service is down.
       const problem = await response.json().catch(() => ({}));
       throw new Error(problem.detail || 'AI search failed. Please try again or use the filters.');
     }
     const result = await response.json();
 
-    // showing new results closes any machine that was being reserved
+    // Showing new results closes any machine that was being reserved.
     selectedMachine = null;
     get('reservation-form-panel').hidden = true;
     get('reservation-form').reset();
     showMachines(result.machines);
 
-    // tell the customer what the AI understood
+    // Tell the customer what the AI understood.
     const understood = [result.type ? formatLabel(result.type).toLowerCase() + 's' : 'any machine type'];
     if (result.statuses.length) understood.push('status: ' + result.statuses.map(formatLabel).join(' or '));
     setMessage(get('ai-summary'), 'AI search showed: ' + understood.join(', ') + '.');
@@ -633,19 +685,23 @@ get('ai-search-form').addEventListener('submit', async (event) => {
 
 /* UC3: Create a machine reservation. */
 
+// How many 30-minute blocks the chosen duration is.
 function selectedReservationBlocks() {
   const minutes = Number(reservationForm.elements.durationMinutes.value);
   return minutes / reservationPricing.blockMinutes;
 }
 
+// A date as YYYY-MM-DDTHH:MM in the user's own time zone.
 function localDateTimeValue(date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
+// Just the date part of that.
 function localDateValue(date) {
   return localDateTimeValue(date).slice(0, 10);
 }
 
+// Sets the earliest date to today and fills in a default date.
 function prepareReservationSchedule() {
   const now = Date.now();
   reservationDate.min = localDateValue(new Date(now));
@@ -656,6 +712,7 @@ function prepareReservationSchedule() {
   updateReservationSummary();
 }
 
+// The chosen start time as a Date. Usually one, but two when a clock change repeats that local time.
 function reservationStartTimes() {
   const localStart = `${reservationDate.value}T${reservationStart.value}`;
   const start = new Date(localStart);
@@ -673,13 +730,16 @@ function reservationStartTimes() {
   return [start];
 }
 
+// End time = start time + number of blocks x block length.
 function reservationEndTime(start, blocks) {
   return new Date(start.getTime() + blocks * reservationPricing.blockMinutes * 60_000);
 }
 
+// Updates the end time, the price per block and the total when the form changes.
 function updateReservationSummary() {
   if (!selectedMachine) return;
   const { currency, blockMinutes, blockRatesCents } = reservationPricing;
+  // The price per block depends on the machine type.
   const rate = blockRatesCents[selectedMachine.type];
   const blockPrice = formatPaymentAmount({ amountCents: rate, currency });
   const blocks = selectedReservationBlocks();
@@ -687,6 +747,7 @@ function updateReservationSummary() {
   get('reservation-start-occurrence-field').hidden = !laterStart;
   if (!laterStart) reservationStartOccurrence.value = 'first';
   const start = reservationStartOccurrence.value === 'second' ? laterStart : firstStart;
+  // Work out the end time to show. A dash means there is no valid start time yet.
   let endLabel = '—';
   if (start && start > new Date() && blocks > 0) {
     const end = reservationEndTime(start, blocks);
@@ -700,16 +761,19 @@ function updateReservationSummary() {
     }
     endLabel = end.toLocaleString(undefined, endFormat);
   }
+  // Show the end time, the price per block and the total.
   get('reservation-end').value = endLabel;
   get('reservation-summary').textContent = `${blockPrice} per ${blockMinutes} min`;
   get('reservation-total').textContent = formatPaymentAmount({ amountCents: blocks * rate, currency });
 }
 
+// Recalculate the summary whenever the date, start time or duration changes.
 reservationDate.addEventListener('input', updateReservationSummary);
 reservationStart.addEventListener('input', updateReservationSummary);
 reservationStartOccurrence.addEventListener('change', updateReservationSummary);
 get('reservation-duration').addEventListener('change', updateReservationSummary);
 
+// Reserve button: checks the form, then sends the booking and payment to the server.
 reservationForm.addEventListener('submit', async (event) => {
   event.preventDefault();
 
@@ -724,6 +788,7 @@ reservationForm.addEventListener('submit', async (event) => {
   showMessage('reservation-error');
   showMessage('reservation-success');
 
+  // Work out the start time and check that it is in the future.
   const [firstStart, laterStart] = reservationStartTimes();
   const start = reservationStartOccurrence.value === 'second' ? laterStart : firstStart;
   if (!start || start <= new Date()) {
@@ -732,12 +797,14 @@ reservationForm.addEventListener('submit', async (event) => {
     return;
   }
 
+  // The length must be between 1 and 8 blocks.
   const blocks = selectedReservationBlocks();
   if (!Number.isInteger(blocks) || blocks < 1 || blocks > reservationPricing.maxBlocks) {
     showMessage('reservation-error', 'Choose a duration of 30 minutes to four hours.');
     return;
   }
 
+  // The four test card fields must be filled in, but their values are never sent.
   const dummyFields = get('reservation-form').querySelectorAll('.test-card input');
   const blankField = Array.from(dummyFields).find((field) => !field.value.trim());
   if (blankField) {
@@ -762,6 +829,7 @@ reservationForm.addEventListener('submit', async (event) => {
       'application/json'
     );
 
+    // Turn each error status into a clear message for the customer.
     if (response.status === 402) {
       throw new Error('Payment declined. Please try again.');
     }
@@ -794,6 +862,7 @@ reservationForm.addEventListener('submit', async (event) => {
     get('reservation-form').reset();
     if (selectedMachine) prepareReservationSchedule();
 
+    // Reload the reservations and notifications so the new booking shows up.
     const reservationsResponse = await fetch(
       '/api/reservations',
       { cache: 'no-store' }
@@ -815,8 +884,10 @@ reservationForm.addEventListener('submit', async (event) => {
   }
 });
 
+// Another tab signed in or out, so reload this tab's account.
 accountChanges?.addEventListener('message', () => {
   clearDashboard();
   loadAccount();
 });
+// Check the session when the page opens.
 loadAccount();

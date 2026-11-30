@@ -30,14 +30,17 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 
+// Tests for UC10: AI machine search, using a fake AI so no real API key is needed.
 @DisplayName("UC10: AI machine search")
 class AiSearchTest extends ApiTest {
+    // The signed-in customer used by the tests.
     static final String CUSTOMER = "ai.searcher@example.com";
 
     // The real Gemini client is replaced by a fake, so these tests need no API key or internet
     @MockitoBean
     AiClient ai;
 
+    // Runs before each test: adds machines in different states (free, busy, reserved, broken and deactivated).
     @BeforeEach
     void setUp() {
         addCustomer(CUSTOMER);
@@ -50,6 +53,7 @@ class AiSearchTest extends ApiTest {
         database.sql("UPDATE machines SET active = FALSE WHERE id = :id").param("id", deactivated).update();
     }
 
+    // Sends an AI search request as the customer.
     ResultActions search(String query) throws Exception {
         return api.perform(post("/api/ai/search")
                 .with(user(CUSTOMER).roles("CUSTOMER"))

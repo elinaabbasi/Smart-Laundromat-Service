@@ -17,23 +17,28 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+// Customer API for reservations. Only signed-in customers can use it (see SecurityConfig).
 @RestController
 @RequestMapping("/api/reservations")
 public class CustomerReservations {
     private final ReservationService reservations;
 
+    // Spring supplies what this class needs.
     public CustomerReservations(ReservationService reservations) {
         this.reservations = reservations;
     }
 
+    // The signed-in customer's own reservations.
     @GetMapping
     public Page reservations(Principal customer) {
         return reservations.listForCustomer(customer.getName());
     }
 
+    // Books and pays for a machine. Returns 201, or 402 if the payment is declined.
     @PostMapping
     public ResponseEntity<?> createReservation(@RequestBody Request request, Principal customer) {
         Optional<Reservation> reservation = reservations.createReservation(customer.getName(), request);
+        // Empty means the payment was declined, so answer 402.
         if (reservation.isEmpty()) {
             ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                     HttpStatus.PAYMENT_REQUIRED, "Payment was declined. Try another payment method.");

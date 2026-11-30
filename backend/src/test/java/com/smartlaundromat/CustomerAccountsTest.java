@@ -26,14 +26,18 @@ import org.springframework.http.MediaType;
 import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.springframework.test.web.servlet.ResultActions;
 
+// Tests for UC1: registering, signing in, signing out and seeing only your own reservations.
 @DisplayName("UC1: Customer registration and sign-in")
 class CustomerAccountsTest extends ApiTest {
 
+    // Used to delete the sessions that the sign-in tests create.
     @Autowired
     private JdbcIndexedSessionRepository sessions;
 
+    // The emails that signed in during a test.
     private final Set<String> signedInEmails = new HashSet<>();
 
+    // Sessions are stored in the database and are not rolled back, so delete them.
     @AfterEach
     void deleteTestSessions() {
         for (String email : signedInEmails) {
@@ -41,6 +45,7 @@ class CustomerAccountsTest extends ApiTest {
         }
     }
 
+    // Sends a registration request.
     ResultActions register(String name, String email, String password) throws Exception {
         return api.perform(post("/api/register")
                 .with(csrf())
@@ -50,6 +55,7 @@ class CustomerAccountsTest extends ApiTest {
                         """.formatted(name, email, password)));
     }
 
+    // Signs in and returns the session cookie.
     Cookie signIn(String email, String password) throws Exception {
         signedInEmails.add(email.strip().toLowerCase(Locale.ROOT));
         Cookie session = api.perform(post("/api/login")

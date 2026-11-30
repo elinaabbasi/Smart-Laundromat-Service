@@ -32,17 +32,22 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 
+// Tests for section 7: the health check, request logging and database connection limits.
 @DisplayName("Section 7: Performance, Reliability and Observability")
 class ObservabilityTest extends ApiTest {
+    // A customer and an admin used by the tests.
     private static final String CUSTOMER = "observability.customer@example.com";
     private static final String ADMIN = "observability.admin@example.com";
 
+    // Lets a test read the connection pool settings.
     @Autowired
     DataSource dataSource;
 
+    // Collects the log lines the app writes, so tests can check them.
     private Logger applicationLogger;
     private ListAppender<ILoggingEvent> captured;
 
+    // A machine and a time slot used for bookings.
     private long washer;
     private Instant start;
     private Instant end;
@@ -62,6 +67,7 @@ class ObservabilityTest extends ApiTest {
         applicationLogger.addAppender(captured);
     }
 
+    // Stop collecting log lines so other tests are not affected.
     @AfterEach
     void stopCollectingLogLines() {
         applicationLogger.detachAppender(captured);
@@ -170,6 +176,7 @@ class ObservabilityTest extends ApiTest {
         assertThat(pool.getConnectionTimeout()).isEqualTo(10_000);
     }
 
+    // The text of every log line collected so far.
     private List<String> messages() {
         return captured.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
     }

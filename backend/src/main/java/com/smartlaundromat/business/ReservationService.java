@@ -29,10 +29,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+// Business rules for reservations: validation, pricing and checkout.
 @Service
 public class ReservationService {
     private static final Logger log = LoggerFactory.getLogger(ReservationService.class);
 
+    // Prices are in cents per 30-minute block. A booking can be at most 8 blocks (4 hours).
     private static final Pricing PRICING = new Pricing(
             "CAD", 30, Map.of("WASHER", 500, "DRYER", 300), 8);
 
@@ -51,23 +53,29 @@ public class ReservationService {
         this.payments = payments;
     }
 
+    // The customer's reservations, plus the pricing rules the page needs.
     public Page listForCustomer(String email) {
         Payment unpaid = new Payment(0, PRICING.currency(), PaymentStatus.UNPAID);
         return new Page(accounts.getName(email), reservations.findForCustomer(email, unpaid), PRICING);
     }
 
+    // Checks the request, books the slot, charges the card and confirms the booking.
+    // This runs as one transaction. It returns empty if the payment is declined.
     @Transactional
     public Optional<Reservation> createReservation(String email, Request request) {
+        // Reject bad input before touching the database.
         int blocks = validateReservation(request);
 
         // Lock the account and machine until checkout finishes.
         CheckoutCustomer account = accounts.lockForCheckout(email);
         Details machine = machines.lockForCheckout(request.machineId())
                 .orElseThrow(MachineService::machineNotFound);
+        // Only an active machine with the status AVAILABLE can be booked.
         if (!machine.active() || !machine.status().equals("AVAILABLE")) {
             throw new ApplicationException(Reason.CONFLICT, "This machine is currently unavailable.");
         }
 
+        // Price = number of 30-minute blocks x the rate for this machine type.
         int amountCents = blocks * PRICING.blockRatesCents().get(machine.type());
         String currency = PRICING.currency();
 
@@ -77,14 +85,17 @@ public class ReservationService {
                 .orElseThrow(() -> new ApplicationException(
                         Reason.CONFLICT, "This machine is already booked for the selected time."));
 
+        // Make sure this customer exists in Stripe.
         String stripeCustomerId = getStripeCustomerId(account);
 
         // Retrying the same checkout after a timeout reuses the same Stripe request.
         String checkout = "laundromat:" + account.id() + ":" + machine.id() + ":"
                 + slot.startsAt().toInstant() + ":" + slot.endsAt().toInstant() + ":"
                 + amountCents + ":" + currency + ":" + request.testPaymentMethod();
+        // Charge the Stripe test card.
         PaymentGateway.Result result = payments.pay(
                 request.testPaymentMethod(), amountCents, currency, idempotencyKey(checkout), stripeCustomerId);
+        // Save the payment attempt, whether it worked or not.
         Payment payment = new Payment(amountCents, currency,
                 result.paid() ? PaymentStatus.SUCCEEDED : PaymentStatus.FAILED);
         reservations.recordPayment(slot.id(), payment, result.intentId());
@@ -105,23 +116,29 @@ public class ReservationService {
                 slot.id(), slot.machine(), slot.startsAt(), slot.endsAt(), slot.status(), payment));
     }
 
+    // Checks the times, length and test card. Returns the number of 30-minute blocks.
     private static int validateReservation(Request request) {
+        // All three fields are required.
         if (request.machineId() == null || request.startsAt() == null || request.endsAt() == null) {
             throw new ApplicationException(Reason.INVALID_INPUT, "Machine and reservation times are required.");
         }
+        // The booking must start in the future and end after it starts.
         if (!request.startsAt().isAfter(Instant.now()) || !request.endsAt().isAfter(request.startsAt())) {
             throw new ApplicationException(Reason.INVALID_INPUT, "Choose a future start time and a valid end time.");
         }
 
+        // The length must be a whole number of 30-minute blocks.
         long blockSeconds = PRICING.blockMinutes() * 60L;
         Duration duration = Duration.between(request.startsAt(), request.endsAt());
         if (duration.getNano() != 0 || duration.getSeconds() % blockSeconds != 0) {
             throw new ApplicationException(Reason.INVALID_INPUT, "Choose a duration in 30-minute increments.");
         }
         long blocks = duration.getSeconds() / blockSeconds;
+        // A booking can be at most four hours.
         if (blocks > PRICING.maxBlocks()) {
             throw new ApplicationException(Reason.INVALID_INPUT, "Reservations can be up to four hours.");
         }
+        // Only the two Stripe test cards are accepted. A real card is never used.
         if (!"pm_card_visa".equals(request.testPaymentMethod())
                 && !"pm_card_visa_chargeDeclined".equals(request.testPaymentMethod())) {
             throw new ApplicationException(Reason.INVALID_INPUT, "Choose a Stripe test payment method.");
@@ -129,6 +146,7 @@ public class ReservationService {
         return (int) blocks;
     }
 
+    // Each customer is created in Stripe once. The id is saved for later bookings.
     private String getStripeCustomerId(CheckoutCustomer account) {
         if (account.stripeTestCustomerId() != null) {
             return account.stripeTestCustomerId();
@@ -140,6 +158,7 @@ public class ReservationService {
         return stripeCustomerId;
     }
 
+    // The same input always gives the same key, so a retried request is not charged twice.
     private static String idempotencyKey(String key) {
         return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
     }

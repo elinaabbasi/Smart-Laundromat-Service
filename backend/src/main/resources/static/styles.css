@@ -1,3 +1,4 @@
+/* Colors and sizes used across the page. */
 :root {
   font-family: system-ui, sans-serif;
   color: #142940;
@@ -50,6 +51,7 @@ button:disabled {
   outline-offset: 3px;
 }
 
+/* Sign-in and register page. */
 .account-shell {
   width: min(100%, 44rem);
   padding: clamp(1.5rem, 6vw, 4rem);
@@ -198,6 +200,7 @@ form .primary {
   margin-bottom: 1rem;
 }
 
+/* Dashboard layout. */
 .dashboard {
   --page-gutter: clamp(1rem, 4vw, 4rem);
   min-height: 100vh;
@@ -405,6 +408,7 @@ form .primary {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* Small screens. */
 @media (max-width: 40rem) {
   .reservation-schedule {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -471,6 +475,7 @@ form .primary {
   font-size: .875rem;
 }
 
+/* Test payment fields. */
 .test-card {
   min-width: 0;
   margin: 0;
@@ -504,6 +509,7 @@ form .primary {
   overflow-wrap: anywhere;
 }
 
+/* Admin machine cards. */
 .admin-machine-fields {
   display: grid;
   gap: .75rem;
@@ -543,6 +549,7 @@ form .primary {
   font-weight: 700;
 }
 
+/* Admin summary counts. */
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
@@ -569,6 +576,7 @@ form .primary {
   font-variant-numeric: tabular-nums;
 }
 
+/* Admin tables. */
 .admin-table-scroll {
   overflow-x: auto;
   border: 1px solid var(--line);
