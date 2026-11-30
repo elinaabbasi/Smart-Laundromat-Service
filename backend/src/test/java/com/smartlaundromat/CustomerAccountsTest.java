@@ -2,6 +2,10 @@ package com.smartlaundromat;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -12,14 +16,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import jakarta.servlet.http.Cookie;
+
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockHttpSession;
+import org.springframework.session.jdbc.JdbcIndexedSessionRepository;
 import org.springframework.test.web.servlet.ResultActions;
 
 @DisplayName("UC1: Customer registration and sign-in")
 class CustomerAccountsTest extends ApiTest {
+
+    @Autowired
+    private JdbcIndexedSessionRepository sessions;
+
+    private final Set<String> signedInEmails = new HashSet<>();
+
+    @AfterEach
+    void deleteTestSessions() {
+        for (String email : signedInEmails) {
+            sessions.findByPrincipalName(email).keySet().forEach(sessions::deleteById);
+        }
+    }
 
     ResultActions register(String name, String email, String password) throws Exception {
         return api.perform(post("/api/register")
@@ -30,15 +50,18 @@ class CustomerAccountsTest extends ApiTest {
                         """.formatted(name, email, password)));
     }
 
-    MockHttpSession signIn(String email, String password) throws Exception {
-        return (MockHttpSession) api.perform(post("/api/login")
+    Cookie signIn(String email, String password) throws Exception {
+        signedInEmails.add(email.strip().toLowerCase(Locale.ROOT));
+        Cookie session = api.perform(post("/api/login")
                         .with(csrf())
                         .param("email", email)
                         .param("password", password))
                 .andExpect(status().isNoContent())
                 .andReturn()
-                .getRequest()
-                .getSession(false);
+                .getResponse()
+                .getCookie("SESSION");
+        assertThat(session).isNotNull();
+        return session;
     }
 
     @Test
@@ -80,9 +103,9 @@ class CustomerAccountsTest extends ApiTest {
     void signInWithCorrectPassword() throws Exception {
         addCustomer("signin@example.com");
 
-        MockHttpSession session = signIn("SignIn@example.com", PASSWORD);
+        Cookie session = signIn("SignIn@example.com", PASSWORD);
 
-        api.perform(get("/api/session").session(session))
+        api.perform(get("/api/session").cookie(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("CUSTOMER"));
     }
@@ -117,12 +140,12 @@ class CustomerAccountsTest extends ApiTest {
     @DisplayName("UC1-06: Signing out ends the session")
     void signOutEndsSession() throws Exception {
         addCustomer("signout@example.com");
-        MockHttpSession session = signIn("signout@example.com", PASSWORD);
+        Cookie session = signIn("signout@example.com", PASSWORD);
 
-        api.perform(post("/api/logout").session(session).with(csrf()))
+        api.perform(post("/api/logout").cookie(session).with(csrf()))
                 .andExpect(status().isNoContent());
 
-        assertThat(session.isInvalid()).isTrue();
+        api.perform(get("/api/session").cookie(session)).andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -147,9 +170,9 @@ void customerCanViewOwnReservations() throws Exception {
             start.plus(30, ChronoUnit.MINUTES))
             .andExpect(status().isCreated());
 
-    MockHttpSession session = signIn(email, PASSWORD);
+    Cookie session = signIn(email, PASSWORD);
 
-    api.perform(get("/api/reservations").session(session))
+    api.perform(get("/api/reservations").cookie(session))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.reservations.length()").value(1))
             .andExpect(jsonPath("$.reservations[0].machine")
@@ -181,16 +204,16 @@ void customersCannotViewOtherReservations() throws Exception {
     reserve(customerB, dryer, start, end)
             .andExpect(status().isCreated());
 
-    MockHttpSession sessionA = signIn(customerA, PASSWORD);
-    MockHttpSession sessionB = signIn(customerB, PASSWORD);
+    Cookie sessionA = signIn(customerA, PASSWORD);
+    Cookie sessionB = signIn(customerB, PASSWORD);
 
-    api.perform(get("/api/reservations").session(sessionA))
+    api.perform(get("/api/reservations").cookie(sessionA))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.reservations.length()").value(1))
             .andExpect(jsonPath("$.reservations[0].machine")
                     .value("Customer A Washer"));
 
-    api.perform(get("/api/reservations").session(sessionB))
+    api.perform(get("/api/reservations").cookie(sessionB))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.reservations.length()").value(1))
             .andExpect(jsonPath("$.reservations[0].machine")
@@ -203,24 +226,22 @@ void protectedResourcesAreRejectedAfterLogout() throws Exception {
     String email = "logout.access@example.com";
     addCustomer(email);
 
-    MockHttpSession session = signIn(email, PASSWORD);
+    Cookie session = signIn(email, PASSWORD);
 
     // Verify access before signing out.
-    api.perform(get("/api/reservations").session(session))
+    api.perform(get("/api/reservations").cookie(session))
             .andExpect(status().isOk());
 
     api.perform(post("/api/logout")
-                    .session(session)
+                    .cookie(session)
                     .with(csrf()))
             .andExpect(status().isNoContent());
 
-    assertThat(session.isInvalid()).isTrue();
-
     // Attempt to access protected resources using the old session.
-    api.perform(get("/api/reservations").session(session))
+    api.perform(get("/api/reservations").cookie(session))
             .andExpect(status().isUnauthorized());
 
-    api.perform(get("/api/session").session(session))
+    api.perform(get("/api/session").cookie(session))
             .andExpect(status().isUnauthorized());
     }
 
@@ -260,15 +281,13 @@ void newlyRegisteredCustomerCanSignIn() throws Exception {
     register("New Customer", email, PASSWORD)
             .andExpect(status().isCreated());
 
-    MockHttpSession session = signIn(email, PASSWORD);
+    Cookie session = signIn(email, PASSWORD);
 
-    assertThat(session).isNotNull();
-
-    api.perform(get("/api/session").session(session))
+    api.perform(get("/api/session").cookie(session))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.role").value("CUSTOMER"));
 
-    api.perform(get("/api/reservations").session(session))
+    api.perform(get("/api/reservations").cookie(session))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.name").value("New Customer"))
             .andExpect(jsonPath("$.reservations.length()").value(0));

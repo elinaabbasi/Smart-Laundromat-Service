@@ -22,9 +22,15 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.session.jdbc.PostgreSqlJdbcIndexedSessionRepositoryCustomizer;
 
 @Configuration
 public class SecurityConfig {
+    @Bean
+    PostgreSqlJdbcIndexedSessionRepositoryCustomizer postgresqlSessions() {
+        return new PostgreSqlJdbcIndexedSessionRepositoryCustomizer();
+    }
+
     @Bean
     SecurityFilterChain security(HttpSecurity http, ObjectMapper json) throws Exception {
         return http
