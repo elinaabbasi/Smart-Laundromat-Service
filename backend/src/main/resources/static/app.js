@@ -53,6 +53,33 @@ function clearDashboard() {
   get('admin-payment-list').replaceChildren();
 }
 
+// Sends a request to the server. The session cookie is sent by the browser automatically;
+// the page never reads or stores the session id itself.
+// A 401 means the server no longer has a valid session for this browser (it expired after
+// 30 minutes without activity, or the user signed out in another tab), so the page goes
+// back to the sign-in panel. Sign-in itself is skipped, because a 401 there means a wrong password.
+async function apiFetch(url, options) {
+  const response = await fetch(url, options);
+  if (response.status === 401 && !url.startsWith('/api/login')) {
+    const problem = await response.clone().json().catch(() => null);
+    endSession(problem);
+  }
+  return response;
+}
+
+// Clears the page and shows sign-in after the server rejects the session.
+function endSession(problem) {
+  const wasSignedIn = !get('dashboard').hidden;
+  clearDashboard();
+  if (problem?.code === 'SESSION_EXPIRED') {
+    showSignIn('Your session has expired. Sign in again.');
+  } else if (wasSignedIn) {
+    showSignIn('Your session has ended. Sign in again.');
+  } else {
+    showSignIn();
+  }
+}
+
 // Formats an amount in cents as money, for example $5.00.
 function formatPaymentAmount(payment) {
   return new Intl.NumberFormat('en-CA', {
@@ -123,7 +150,7 @@ async function loadNotifications() {
   showMessage('notification-error');
 
   try {
-    const response = await fetch('/api/notifications', { cache: 'no-store' });
+    const response = await apiFetch('/api/notifications', { cache: 'no-store' });
     if (!response.ok) throw new Error();
     const notifications = await response.json();
 
@@ -197,21 +224,16 @@ async function loadAccount() {
 
   try {
     // Ask the server who is signed in. A 401 means nobody is.
-    const session = await fetch('/api/session', options);
-    if (session.status === 401) {
-      showSignIn();
-      return;
-    }
+    // apiFetch has already shown the sign-in panel for a 401.
+    const session = await apiFetch('/api/session', options);
+    if (session.status === 401) return;
     if (!session.ok) throw new Error();
     const { role } = await session.json();
     const isAdmin = role === 'ADMIN';
     // Admins load the admin dashboard. Customers load their reservations.
     const page = isAdmin ? '/api/admin' : '/api/reservations';
-    const response = await fetch(page, options);
-    if (response.status === 401) {
-      showSignIn();
-      return;
-    }
+    const response = await apiFetch(page, options);
+    if (response.status === 401) return;
     if (!response.ok) throw new Error();
     const account = await response.json();
     // Ignore the answer if a newer request has replaced this one.
@@ -226,13 +248,13 @@ async function loadAccount() {
 
 // Spring Security requires a CSRF token for write requests. This gets one, then sends the request.
 async function submitWithCsrf(url, body, contentType, method = 'POST') {
-  const response = await fetch('/api/csrf', { cache: 'no-store' });
+  const response = await apiFetch('/api/csrf', { cache: 'no-store' });
   if (!response.ok) throw new Error('Could not connect. Please try again.');
 
   const { headerName, token } = await response.json();
   const headers = { [headerName]: token };
   if (contentType) headers['Content-Type'] = contentType;
-  return fetch(url, { method, headers, body });
+  return apiFetch(url, { method, headers, body });
 }
 
 // Builds one machine card for the admin. With no machine it is a blank form for a new one.
@@ -355,7 +377,7 @@ async function loadSummary() {
   showMessage('admin-summary-error');
 
   try {
-    const response = await fetch('/api/admin/summary', { cache: 'no-store' });
+    const response = await apiFetch('/api/admin/summary', { cache: 'no-store' });
     if (response.status === 401 || response.status === 403) {
       throw new Error('Your session may have expired. Sign in again to view the summary.');
     }
@@ -615,7 +637,7 @@ async function loadMachines() {
   }
 
   try {
-    const response = await fetch(
+    const response = await apiFetch(
       '/api/machines?' + params.toString(),
       { cache: 'no-store' }
     );
@@ -861,7 +883,7 @@ reservationForm.addEventListener('submit', async (event) => {
     if (selectedMachine) prepareReservationSchedule();
 
     // Reload the reservations and notifications so the new booking shows up.
-    const reservationsResponse = await fetch(
+    const reservationsResponse = await apiFetch(
       '/api/reservations',
       { cache: 'no-store' }
     );
