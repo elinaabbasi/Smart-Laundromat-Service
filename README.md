@@ -49,6 +49,16 @@ Notifications are messages stored in the app, in the `notifications` table. Afte
 
 Notifications are created through Spring events. After a successful payment, `ReservationService` publishes a `ReservationConfirmed` event. When an admin deactivates a machine, `AdminService` publishes a `ReservationCancelled` event for each cancelled reservation. `NotificationListener` hears each event and saves the notification in the same database transaction, so a notification exists only if its booking or cancellation was saved.
 
+## Sign-in sessions
+
+Sign-in is session based. Spring Session stores each session in PostgreSQL (`spring_session` tables), and the browser only holds a random session id in the `SESSION` cookie. The page never reads or stores that id, and it is never put in a URL or written to the logs.
+
+- The cookie is `HttpOnly`, `SameSite=Lax`, `Path=/` and host-only. Set `SESSION_COOKIE_SECURE=true` when the app is served over HTTPS so the cookie is only sent over HTTPS. It is off by default so `http://localhost` keeps working.
+- A new session id is issued at sign-in, so an id set before sign-in cannot be reused (session fixation).
+- Sessions end after 30 minutes without a request. An expired or unknown session id gets a 401 with `"code": "SESSION_EXPIRED"`, and the page goes back to sign-in with a message.
+- Signing out deletes the session from PostgreSQL and tells the browser to delete the cookie.
+- Expired sessions are deleted from PostgreSQL every 5 minutes.
+
 ## Try AI machine search
 
 Customers can describe the machine they want in plain English, such as "a free dryer", in the box above the machine list and select **Search with AI**. The server sends only that sentence to Google's Gemini API, which turns it into two search filters: machine type and one or more machine statuses (available, reserved, in use, out of service, or unavailable). The server checks those filters, ignores anything it does not recognise, and runs the same read-only machine search as the dropdown filters, so the AI never touches the database. The page shows what the AI understood.

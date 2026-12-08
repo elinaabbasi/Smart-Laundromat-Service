@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -28,6 +29,11 @@ import org.springframework.session.jdbc.PostgreSqlJdbcIndexedSessionRepositoryCu
 // and how passwords are checked.
 @Configuration
 public class SecurityConfig {
+    // The name of the session cookie. It must match server.servlet.session.cookie.name.
+    static final String SESSION_COOKIE = "SESSION";
+    // Sent in a 401 body when the browser's session has expired.
+    static final String SESSION_EXPIRED = "SESSION_EXPIRED";
+
     // Saves login sessions in PostgreSQL so they survive a restart.
     @Bean
     PostgreSqlJdbcIndexedSessionRepositoryCustomizer postgresqlSessions() {
@@ -55,15 +61,28 @@ public class SecurityConfig {
                         .anyRequest().authenticated())
                 // Send JSON errors (401 and 403) instead of redirecting to a login page.
                 .exceptionHandling(errors -> errors
-                        .authenticationEntryPoint((request, response, error) -> writeProblem(
-                                request, response, json, HttpStatus.UNAUTHORIZED, "Sign in to continue."))
+                        .authenticationEntryPoint((request, response, error) -> {
+                            // The browser sent a session id that is expired or unknown, so say the session ended.
+                            if (hasExpiredSession(request)) {
+                                writeProblem(request, response, json, HttpStatus.UNAUTHORIZED,
+                                        "Your session has expired. Sign in again.", SESSION_EXPIRED);
+                            } else {
+                                writeProblem(request, response, json, HttpStatus.UNAUTHORIZED,
+                                        "Sign in to continue.", null);
+                            }
+                        })
                         .accessDeniedHandler((request, response, error) -> {
                             // A missing or wrong CSRF token gets its own message.
                             String detail = error instanceof CsrfException
                                     ? "Refresh the security token and try again."
                                     : "Your account does not have permission to do this.";
-                            writeProblem(request, response, json, HttpStatus.FORBIDDEN, detail);
+                            writeProblem(request, response, json, HttpStatus.FORBIDDEN, detail, null);
                         }))
+                // Sessions: a new session id is issued at sign-in so an id set before sign-in
+                // (session fixation) is useless afterwards. Sessions are only made when needed.
+                .sessionManagement(sessions -> sessions
+                        .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
+                        .sessionFixation(fixation -> fixation.changeSessionId()))
                 // Do not remember which page was asked for before sign-in.
                 .requestCache(cache -> cache.disable())
                 // Sign in with POST /api/login using an email and password.
@@ -76,21 +95,33 @@ public class SecurityConfig {
                         // A failed sign-in returns a 401 JSON error.
                         .failureHandler((request, response, error) -> writeProblem(
                                 request, response, json, HttpStatus.UNAUTHORIZED,
-                                "The email or password is incorrect.")))
+                                "The email or password is incorrect.", null)))
                 // Sign out with /api/logout.
+                // The server-side session is deleted from PostgreSQL and the browser is told to delete the cookie.
                 .logout(logout -> logout
                         .logoutUrl("/api/logout")
+                        .invalidateHttpSession(true)
+                        .clearAuthentication(true)
+                        .deleteCookies(SESSION_COOKIE)
                         // A successful sign-out returns 204 with no body.
                         .logoutSuccessHandler((request, response, auth) ->
                                 response.setStatus(HttpServletResponse.SC_NO_CONTENT)))
                 .build();
     }
 
+    // True when the request carried a session id that the server no longer accepts
+    // (expired after 30 minutes, signed out, or made up).
+    private static boolean hasExpiredSession(HttpServletRequest request) {
+        return request.getRequestedSessionId() != null && !request.isRequestedSessionIdValid();
+    }
+
     // Writes a JSON error body. Used for 401 and 403, which happen before any controller runs.
+    // code is an optional short name the page can check, such as SESSION_EXPIRED.
     private static void writeProblem(HttpServletRequest request, HttpServletResponse response,
-            ObjectMapper json, HttpStatus status, String detail) throws IOException {
+            ObjectMapper json, HttpStatus status, String detail, String code) throws IOException {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setInstance(URI.create(request.getRequestURI()));
+        if (code != null) problem.setProperty("code", code);
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         json.writeValue(response.getOutputStream(), problem);
