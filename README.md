@@ -57,6 +57,7 @@ Sign-in is session based. Spring Session stores each session in PostgreSQL (`spr
 - A new session id is issued at sign-in, so an id set before sign-in cannot be reused (session fixation).
 - Sessions end after 30 minutes without a request. An expired or unknown session id gets a 401 with `"code": "SESSION_EXPIRED"`, and the page goes back to sign-in with a message.
 - Signing out deletes the session from PostgreSQL and tells the browser to delete the cookie.
+- On every request the server checks the signed-in account in the database. If the account was removed or its role changed (for example an admin demoted to customer), the old session is deleted at once and the user must sign in again, so old access never lingers.
 - Expired sessions are deleted from PostgreSQL every 5 minutes.
 
 ## Try AI machine search

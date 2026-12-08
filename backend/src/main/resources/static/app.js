@@ -72,7 +72,8 @@ function endSession(problem) {
   const wasSignedIn = !get('dashboard').hidden;
   clearDashboard();
   if (problem?.code === 'SESSION_EXPIRED') {
-    showSignIn('Your session has expired. Sign in again.');
+    // The server says why: the session timed out, or the account was changed.
+    showSignIn(problem.detail || 'Your session has expired. Sign in again.');
   } else if (wasSignedIn) {
     showSignIn('Your session has ended. Sign in again.');
   } else {

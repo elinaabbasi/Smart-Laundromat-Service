@@ -246,4 +246,66 @@ class SessionSecurityTest extends ApiTest {
         // Session ids in the URL are refused rather than used.
         api.perform(get("/api/session;jsessionid=" + id)).andExpect(status().isBadRequest());
     }
+
+    // Changes an account's role straight in the database, as an admin would with SQL.
+    private void setRole(String email, String role) {
+        database.sql("UPDATE customers SET role = :role WHERE email = :email")
+                .param("role", role)
+                .param("email", email)
+                .update();
+    }
+
+    @Test
+    @DisplayName("SESS-13: A customer's session stays valid while the account is unchanged")
+    void unchangedAccountKeepsSession() throws Exception {
+        Cookie cookie = signInCookie();
+
+        api.perform(get("/api/reservations").cookie(cookie)).andExpect(status().isOk());
+        api.perform(get("/api/reservations").cookie(cookie)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("SESS-14: Demoting an admin ends their session, so admin pages are refused at once")
+    void demotedAdminLosesAccess() throws Exception {
+        addAccount("Session Admin", CUSTOMER, "ADMIN");
+        Cookie cookie = signIn().getCookie("SESSION");
+        String id = sessionId(cookie);
+        api.perform(get("/api/admin").cookie(cookie)).andExpect(status().isOk());
+
+        setRole(CUSTOMER, "CUSTOMER");
+
+        api.perform(get("/api/admin").cookie(cookie))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_EXPIRED"))
+                .andExpect(jsonPath("$.detail").value("Your account was changed. Sign in again."));
+        assertThat(storedSessions(id)).isZero();
+        // The old cookie does not work for customer pages either.
+        api.perform(get("/api/reservations").cookie(cookie)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("SESS-15: Promoting a customer ends their session, so they sign in again to get the new role")
+    void promotedCustomerSignsInAgain() throws Exception {
+        Cookie cookie = signInCookie();
+
+        setRole(CUSTOMER, "ADMIN");
+
+        api.perform(get("/api/session").cookie(cookie)).andExpect(status().isUnauthorized());
+        Cookie fresh = signIn().getCookie("SESSION");
+        api.perform(get("/api/admin").cookie(fresh)).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("SESS-16: Removing an account ends its session")
+    void removedAccountLosesAccess() throws Exception {
+        Cookie cookie = signInCookie();
+        String id = sessionId(cookie);
+
+        database.sql("DELETE FROM customers WHERE email = :email").param("email", CUSTOMER).update();
+
+        api.perform(get("/api/reservations").cookie(cookie))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_EXPIRED"));
+        assertThat(storedSessions(id)).isZero();
+    }
 }

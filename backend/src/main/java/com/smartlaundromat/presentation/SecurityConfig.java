@@ -22,6 +22,7 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.session.jdbc.PostgreSqlJdbcIndexedSessionRepositoryCustomizer;
 
@@ -42,7 +43,7 @@ public class SecurityConfig {
 
     // The rules for each URL. Anyone can open the page and sign in. Everything else needs a signed-in user.
     @Bean
-    SecurityFilterChain security(HttpSecurity http, ObjectMapper json) throws Exception {
+    SecurityFilterChain security(HttpSecurity http, ObjectMapper json, AccountService accounts) throws Exception {
         // Public pages and sign-in are open. Some URLs also need a specific role (customer or admin).
         return http
                 .authorizeHttpRequests(requests -> requests
@@ -63,7 +64,11 @@ public class SecurityConfig {
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, error) -> {
                             // The browser sent a session id that is expired or unknown, so say the session ended.
-                            if (hasExpiredSession(request)) {
+                            // The account was removed or its role changed, so its old session was ended.
+                            if (request.getAttribute(SessionAccountCheck.REVOKED) != null) {
+                                writeProblem(request, response, json, HttpStatus.UNAUTHORIZED,
+                                        "Your account was changed. Sign in again.", SESSION_EXPIRED);
+                            } else if (hasExpiredSession(request)) {
                                 writeProblem(request, response, json, HttpStatus.UNAUTHORIZED,
                                         "Your session has expired. Sign in again.", SESSION_EXPIRED);
                             } else {
@@ -83,6 +88,8 @@ public class SecurityConfig {
                 .sessionManagement(sessions -> sessions
                         .sessionCreationPolicy(SessionCreationPolicy.IF_REQUIRED)
                         .sessionFixation(fixation -> fixation.changeSessionId()))
+                // On every request, end the session if its account was removed or its role changed.
+                .addFilterAfter(new SessionAccountCheck(accounts), SecurityContextHolderFilter.class)
                 // Do not remember which page was asked for before sign-in.
                 .requestCache(cache -> cache.disable())
                 // Sign in with POST /api/login using an email and password.
