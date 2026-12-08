@@ -553,21 +553,19 @@ function showMachines(machines) {
     const typeText = document.createElement('p');
     typeText.textContent = 'Type: ' + formatLabel(machine.type);
 
+    const statusLabel = formatLabel(machine.status);
     const status = document.createElement('p');
-    status.textContent = 'Status: ' + formatLabel(machine.status);
+    status.textContent = 'Status: ' + statusLabel;
 
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'primary';
-    button.textContent = 'Select';
 
     // Only an available machine can be selected.
     const available = machine.status === 'AVAILABLE';
     button.disabled = !available;
 
-    if (!available) {
-      button.textContent = 'Unavailable';
-    }
+    button.textContent = available ? 'Select' : statusLabel;
 
     // Selecting a machine opens the reservation form for it.
     button.addEventListener('click', () => {
