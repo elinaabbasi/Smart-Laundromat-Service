@@ -16,10 +16,13 @@ import com.smartlaundromat.model.Reservation.Payment;
 import com.smartlaundromat.model.Reservation.PaymentStatus;
 import com.smartlaundromat.model.Reservation.Pricing;
 import com.smartlaundromat.model.Reservation.Request;
+import com.smartlaundromat.model.Reservation.Status;
 import com.smartlaundromat.dataaccess.AccountRepository;
 import com.smartlaundromat.dataaccess.AccountRepository.CheckoutCustomer;
 import com.smartlaundromat.dataaccess.MachineRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository;
+import com.smartlaundromat.dataaccess.ReservationRepository.OwnedReservation;
+import com.smartlaundromat.dataaccess.ReservationRepository.PaidPayment;
 import com.smartlaundromat.dataaccess.ReservationRepository.ReservedSlot;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -43,14 +46,17 @@ public class ReservationService {
     private final ReservationRepository reservations;
     private final ApplicationEventPublisher events;
     private final PaymentGateway payments;
+    private final Refunds refunds;
 
     public ReservationService(AccountRepository accounts, MachineRepository machines,
-            ReservationRepository reservations, ApplicationEventPublisher events, PaymentGateway payments) {
+            ReservationRepository reservations, ApplicationEventPublisher events, PaymentGateway payments,
+            Refunds refunds) {
         this.accounts = accounts;
         this.machines = machines;
         this.reservations = reservations;
         this.events = events;
         this.payments = payments;
+        this.refunds = refunds;
     }
 
     // The customer's reservations, plus the pricing rules the page needs.
@@ -100,7 +106,8 @@ public class ReservationService {
                 result.paid() ? PaymentStatus.SUCCEEDED : PaymentStatus.FAILED);
         reservations.recordPayment(slot.id(), payment, result.intentId());
         if (!result.paid()) {
-            reservations.markPaymentFailed(slot.id());
+            // A declined card moves the booking from Confirmed to Payment Failed, which frees the slot.
+            reservations.changeStatus(slot.id(), Status.CONFIRMED, Status.PAYMENT_FAILED);
             log.warn("Reservation {} not booked: payment declined for machine {}, {} cents",
                     slot.id(), machine.id(), amountCents);
             // Return normally so the transaction commits the failed payment attempt.
@@ -114,6 +121,45 @@ public class ReservationService {
 
         return Optional.of(new Reservation(
                 slot.id(), slot.machine(), slot.startsAt(), slot.endsAt(), slot.status(), payment));
+    }
+
+    // The customer cancels one of their own reservations before it starts. A paid reservation is
+    // refunded through Stripe. This runs as one transaction: if the refund fails, nothing changes.
+    @Transactional
+    public Reservation cancelReservation(String email, long reservationId) {
+        CheckoutCustomer account = accounts.lockForCheckout(email);
+        // Only the owner's reservation is found. Someone else's id looks the same as one that
+        // does not exist, so ids cannot be used to discover other customers' bookings.
+        OwnedReservation reservation = reservations.lockForCustomer(reservationId, account.id())
+                .orElseThrow(() -> new ApplicationException(Reason.NOT_FOUND, "Reservation not found."));
+
+        // The state machine decides whether this move is allowed.
+        Status current = Status.fromLabel(reservation.status());
+        if (!current.canMoveTo(Status.CANCELLED)) {
+            throw new ApplicationException(Reason.CONFLICT,
+                    "Only confirmed reservations can be cancelled. This one is " + current.label().toLowerCase() + ".");
+        }
+        if (!reservation.startsAt().toInstant().isAfter(Instant.now())) {
+            throw new ApplicationException(Reason.CONFLICT,
+                    "This reservation has already started, so it cannot be cancelled.");
+        }
+
+        reservations.changeStatus(reservation.id(), current, Status.CANCELLED);
+        PaidPayment paid = refunds.refundIfPaid(reservation.id());
+        int refundedCents = paid == null ? 0 : paid.amountCents();
+        String currency = paid == null ? PRICING.currency() : paid.currency();
+
+        log.info("Reservation {} cancelled by customer {}, {} cents refunded",
+                reservation.id(), account.id(), refundedCents);
+        // NotificationListener saves the cancellation notification.
+        events.publishEvent(new ReservationCancelled(account.id(), reservation.id(), reservation.machine(),
+                refundedCents, paid == null ? null : currency, ReservationCancelled.Reason.CUSTOMER_REQUEST));
+
+        Payment payment = paid == null
+                ? new Payment(0, currency, PaymentStatus.UNPAID)
+                : new Payment(paid.amountCents(), paid.currency(), PaymentStatus.REFUNDED);
+        return new Reservation(reservation.id(), reservation.machine(), reservation.startsAt(),
+                reservation.endsAt(), Status.CANCELLED.label(), payment);
     }
 
     // Checks the times, length and test card. Returns the number of 30-minute blocks.

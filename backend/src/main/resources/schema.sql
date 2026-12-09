@@ -191,3 +191,15 @@ BEGIN
     );
 END;
 ';
+
+-- Failed sign-in attempts, used to slow down password guessing (see LoginThrottle).
+-- Kept in the database so every app instance sees the same counts.
+CREATE TABLE IF NOT EXISTS login_failures (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email VARCHAR(254) NOT NULL,
+    ip VARCHAR(45) NOT NULL,
+    failed_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS login_failures_email ON login_failures (email, failed_at);
+CREATE INDEX IF NOT EXISTS login_failures_ip ON login_failures (ip, failed_at);
+CREATE INDEX IF NOT EXISTS login_failures_failed_at ON login_failures (failed_at);

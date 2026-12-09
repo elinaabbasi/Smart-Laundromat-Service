@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -45,5 +46,14 @@ public class CustomerReservations {
             return ResponseEntity.of(problem).build();
         }
         return ResponseEntity.status(HttpStatus.CREATED).body(reservation.get());
+    }
+
+    // Cancels one of the customer's own upcoming reservations and refunds it.
+    // 200 with the cancelled reservation, 404 if it is not theirs, 409 if it cannot be cancelled,
+    // 502 if Stripe could not refund it (then nothing changes).
+    // It is a POST action, not DELETE, because the reservation is kept as a record.
+    @PostMapping("/{id}/cancel")
+    public Reservation cancelReservation(@PathVariable long id, Principal customer) {
+        return reservations.cancelReservation(customer.getName(), id);
     }
 }

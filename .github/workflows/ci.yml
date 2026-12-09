@@ -1,0 +1,62 @@
+# Continuous integration: every push and pull request builds the backend and runs all tests
+# against a real PostgreSQL database, so a broken change is caught before it is merged.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    # A throwaway PostgreSQL for the tests, the same major version used locally.
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_DB: laundromat
+          POSTGRES_USER: laundromat
+          POSTGRES_PASSWORD: laundromat
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U laundromat"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Java 21, the same as the Docker image. Maven downloads are cached between runs.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # Stripe and Gemini are replaced by fakes in the tests, so no keys are needed.
+      - name: Build and run tests
+        env:
+          DB_URL: jdbc:postgresql://localhost:5432/laundromat
+          DB_USER: laundromat
+          DB_PASSWORD: laundromat
+        run: mvn -B verify
+
+      # Keep the test reports when something fails, to see which test broke.
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: backend/target/surefire-reports

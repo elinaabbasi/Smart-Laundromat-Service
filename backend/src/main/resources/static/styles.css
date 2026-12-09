@@ -305,6 +305,10 @@ form .primary {
   width: 100%;
 }
 
+.reservation-list .reservation-error {
+  width: 100%;
+}
+
 .empty {
   background: #f4f8ff;
   color: var(--muted);

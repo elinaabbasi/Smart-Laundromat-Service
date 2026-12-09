@@ -133,10 +133,21 @@ function showReservations(customer) {
     row.querySelector('.reservation-status').textContent = formatLabel(reservation.status);
 
     showReservationTime(row, reservation);
+    const summary = row.querySelector('.payment-summary');
     if (reservation.payment?.status === 'SUCCEEDED') {
-      const summary = row.querySelector('.payment-summary');
       summary.textContent = 'Payment completed · ' + formatPaymentAmount(reservation.payment);
       summary.hidden = false;
+    } else if (reservation.payment?.status === 'REFUNDED') {
+      summary.textContent = 'Refunded · ' + formatPaymentAmount(reservation.payment);
+      summary.hidden = false;
+    }
+
+    // Upcoming confirmed bookings can be cancelled. The server checks this again.
+    const cancel = row.querySelector('.cancel-reservation');
+    if (reservation.status === 'Confirmed' && new Date(reservation.startsAt) > new Date()) {
+      cancel.hidden = false;
+      const error = row.querySelector('.reservation-error');
+      cancel.addEventListener('click', () => cancelReservation(reservation, cancel, error));
     }
     list.append(row);
   }
@@ -144,6 +155,33 @@ function showReservations(customer) {
   get('empty-reservations').hidden = customer.reservations.length > 0;
 }
 
+
+// Cancels one of the customer's upcoming reservations. A paid booking is refunded.
+async function cancelReservation(reservation, button, error) {
+  if (!window.confirm(`Cancel your ${reservation.machine} reservation? A paid booking is refunded.`)) return;
+  button.disabled = true;
+  setMessage(error);
+  try {
+    const response = await submitWithCsrf(`/api/reservations/${reservation.id}/cancel`);
+    if (response.status === 401) return;
+    if (!response.ok) {
+      // The server explains why, for example the booking has already started.
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Could not cancel the reservation. Please try again.');
+    }
+    await reloadReservations();
+    loadNotifications();
+  } catch (failure) {
+    setMessage(error, failure instanceof TypeError ? 'Could not connect. Please try again.' : failure.message);
+    button.disabled = false;
+  }
+}
+
+// Reloads the customer's reservations list from the server.
+async function reloadReservations() {
+  const response = await apiFetch('/api/reservations', { cache: 'no-store' });
+  if (response.ok) showReservations(await response.json());
+}
 
 // UC6: show the customer's notifications.
 async function loadNotifications() {
@@ -488,6 +526,11 @@ signInForm.addEventListener('submit', async (event) => {
     const fields = new URLSearchParams(new FormData(signInForm));
     const response = await submitWithCsrf('/api/login', fields);
     if (response.status === 401) throw new Error('Your email or password is incorrect.');
+    if (response.status === 429) {
+      // Too many failed attempts: the server says how long to wait.
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Too many failed sign-in attempts. Please wait and try again.');
+    }
     if (!response.ok) throw new Error('We could not sign you in. Please try again.');
 
     signInForm.reset();
@@ -884,14 +927,7 @@ reservationForm.addEventListener('submit', async (event) => {
     if (selectedMachine) prepareReservationSchedule();
 
     // Reload the reservations and notifications so the new booking shows up.
-    const reservationsResponse = await apiFetch(
-      '/api/reservations',
-      { cache: 'no-store' }
-    );
-
-    if (reservationsResponse.ok) {
-      showReservations(await reservationsResponse.json());
-    }
+    await reloadReservations();
 
     loadNotifications();
 

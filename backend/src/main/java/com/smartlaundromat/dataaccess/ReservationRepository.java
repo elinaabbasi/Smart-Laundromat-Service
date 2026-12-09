@@ -8,6 +8,7 @@ import java.util.Optional;
 import com.smartlaundromat.model.Reservation;
 import com.smartlaundromat.model.Reservation.Payment;
 import com.smartlaundromat.model.Reservation.PaymentStatus;
+import com.smartlaundromat.model.Reservation.Status;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -97,23 +98,44 @@ public class ReservationRepository {
                 .update();
     }
 
-    // Marks a booking whose payment was declined. This frees the time slot.
-    public void markPaymentFailed(long reservationId) {
-        database.sql("UPDATE reservations SET status = 'Payment Failed' WHERE id = :id")
+    // Moves a reservation from one state to another. The WHERE clause only matches a row that is
+    // still in the expected state, so a move that is no longer valid changes nothing.
+    // Returns true if the row moved. Callers check Status.canMoveTo first.
+    public boolean changeStatus(long reservationId, Status from, Status to) {
+        return database.sql("UPDATE reservations SET status = :to WHERE id = :id AND status = :from")
+                .param("to", to.label())
                 .param("id", reservationId)
-                .update();
+                .param("from", from.label())
+                .update() == 1;
+    }
+
+    // Locks one of the customer's reservations until the transaction ends, so two cancel
+    // requests cannot both refund it. Another customer's reservation is never found.
+    public Optional<OwnedReservation> lockForCustomer(long reservationId, long customerId) {
+        return database.sql("""
+                SELECT id, machine, starts_at, ends_at, status
+                FROM reservations
+                WHERE id = :id AND customer_id = :customerId
+                FOR UPDATE
+                """)
+                .param("id", reservationId)
+                .param("customerId", customerId)
+                .query(OwnedReservation.class)
+                .optional();
     }
 
     // Cancels a machine's confirmed reservations that have not started yet, and returns them.
     // RETURNING gives back the changed rows, so the caller can refund each one.
     public List<CancelledReservation> cancelUpcomingForMachine(long machineId) {
         return database.sql("""
-                UPDATE reservations SET status = 'Cancelled'
+                UPDATE reservations SET status = :cancelled
                 WHERE machine_id = :id
-                  AND status = 'Confirmed'
+                  AND status = :confirmed
                   AND starts_at > CURRENT_TIMESTAMP
                 RETURNING id, customer_id, machine
                 """)
+                .param("cancelled", Status.CANCELLED.label())
+                .param("confirmed", Status.CONFIRMED.label())
                 .param("id", machineId)
                 .query(CancelledReservation.class)
                 .list();
@@ -131,9 +153,9 @@ public class ReservationRepository {
                 .optional();
     }
 
-    // Marks a payment as refunded.
+    // Marks a payment as refunded. Only a SUCCEEDED payment can become REFUNDED.
     public void markPaymentRefunded(long paymentId) {
-        database.sql("UPDATE reservation_payments SET status = 'REFUNDED' WHERE id = :id")
+        database.sql("UPDATE reservation_payments SET status = 'REFUNDED' WHERE id = :id AND status = 'SUCCEEDED'")
                 .param("id", paymentId)
                 .update();
     }
@@ -141,6 +163,10 @@ public class ReservationRepository {
     // The booking that was just saved.
     public record ReservedSlot(long id, String machine, OffsetDateTime startsAt, OffsetDateTime endsAt,
                                String status) {}
+
+    // One of a customer's reservations, as checked before cancelling.
+    public record OwnedReservation(long id, String machine, OffsetDateTime startsAt, OffsetDateTime endsAt,
+                                   String status) {}
 
     // A reservation that was just cancelled.
     public record CancelledReservation(long id, long customerId, String machine) {}

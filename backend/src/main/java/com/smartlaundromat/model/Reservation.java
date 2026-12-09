@@ -17,7 +17,40 @@ public record Reservation(long id, String machine, OffsetDateTime startsAt, Offs
     // Block length in minutes, price per block in cents by machine type, and the most blocks allowed.
     public record Pricing(String currency, int blockMinutes, Map<String, Integer> blockRatesCents, int maxBlocks) {}
 
+    // The states a reservation can be in, and the only moves allowed between them.
+    // Confirmed -> Payment Failed: the card was declined while booking.
+    // Confirmed -> Cancelled: the customer cancelled, or an admin deactivated the machine.
+    // Payment Failed and Cancelled are final: nothing can move out of them.
+    // The label is the text stored in the database.
+    public enum Status {
+        CONFIRMED("Confirmed"), PAYMENT_FAILED("Payment Failed"), CANCELLED("Cancelled");
+
+        private final String label;
+
+        Status(String label) {
+            this.label = label;
+        }
+
+        public String label() {
+            return label;
+        }
+
+        // True if a reservation in this state may move to the next state.
+        public boolean canMoveTo(Status next) {
+            return this == CONFIRMED && (next == PAYMENT_FAILED || next == CANCELLED);
+        }
+
+        // The state for a label read from the database.
+        public static Status fromLabel(String label) {
+            for (Status status : values()) {
+                if (status.label.equals(label)) return status;
+            }
+            throw new IllegalArgumentException("Unknown reservation status: " + label);
+        }
+    }
+
     // The state of a payment. UNPAID means no payment has been made yet.
+    // A SUCCEEDED payment can only become REFUNDED. FAILED and REFUNDED are final.
     public enum PaymentStatus { UNPAID, SUCCEEDED, FAILED, REFUNDED }
 
     // The amount, currency and state of a payment.

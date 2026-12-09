@@ -53,12 +53,25 @@ Notifications are created through Spring events. After a successful payment, `Re
 
 Sign-in is session based. Spring Session stores each session in PostgreSQL (`spring_session` tables), and the browser only holds a random session id in the `SESSION` cookie. The page never reads or stores that id, and it is never put in a URL or written to the logs.
 
-- The cookie is `HttpOnly`, `SameSite=Lax`, `Path=/` and host-only. Set `SESSION_COOKIE_SECURE=true` when the app is served over HTTPS so the cookie is only sent over HTTPS. It is off by default so `http://localhost` keeps working.
+- The cookie is `HttpOnly`, `SameSite=Lax`, `Path=/` and host-only. Set `SESSION_COOKIE_SECURE=true` when the app is served over HTTPS so the cookie is only sent over HTTPS and is named `__Host-SESSION` (the browser then refuses any copy that is not Secure, host-only and `Path=/`). It is off by default so `http://localhost` keeps working with the plain `SESSION` name.
 - A new session id is issued at sign-in, so an id set before sign-in cannot be reused (session fixation).
 - Sessions end after 30 minutes without a request. An expired or unknown session id gets a 401 with `"code": "SESSION_EXPIRED"`, and the page goes back to sign-in with a message.
 - Signing out deletes the session from PostgreSQL and tells the browser to delete the cookie.
 - On every request the server checks the signed-in account in the database. If the account was removed or its role changed (for example an admin demoted to customer), the old session is deleted at once and the user must sign in again, so old access never lingers.
 - Expired sessions are deleted from PostgreSQL every 5 minutes.
+
+## Security and operations
+
+- **Sign-in rate limiting:** after 5 failed sign-ins for one email, or 20 from one IP address, within 15 minutes, `POST /api/login` answers `429 Too Many Requests` with a `Retry-After` header until the 15 minutes pass. Failures are stored in PostgreSQL (`login_failures`), so every app instance sees the same counts. The answer is the same whether or not the account exists.
+- **Content-Security-Policy:** every response tells the browser to run scripts and styles only from this site, so injected inline scripts do not run, and other sites cannot frame the page.
+- **Request ids:** every API response has an `X-Request-Id` header, and every log line written during that request shows the same id, so all the lines for one request can be found together.
+- **Continuous integration:** `.github/workflows/ci.yml` builds the backend and runs every test against PostgreSQL on each push to `main` and each pull request.
+
+## Cancelling a reservation
+
+A customer can cancel their own upcoming reservation with **Cancel reservation** (`POST /api/reservations/{id}/cancel`). A paid booking is refunded through Stripe, the time slot becomes free, and a notification is saved. It all happens in one transaction: if Stripe cannot refund, nothing changes (502). Another customer's reservation answers 404, and one that has started, was cancelled or had its payment declined answers 409.
+
+Reservations follow a small state machine (`Reservation.Status`): `Confirmed` can move to `Payment Failed` (card declined while booking) or `Cancelled` (by the customer, or by an admin deactivating the machine). `Payment Failed` and `Cancelled` are final. Payments move only from `SUCCEEDED` to `REFUNDED`.
 
 ## Try AI machine search
 
