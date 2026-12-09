@@ -2,6 +2,7 @@ package com.smartlaundromat.dataaccess;
 
 import java.util.List;
 
+import com.smartlaundromat.model.AdminDashboardView.AdminCustomer;
 import com.smartlaundromat.model.AdminDashboardView.AdminPayment;
 import com.smartlaundromat.model.AdminDashboardView.AdminReservation;
 import com.smartlaundromat.model.AdminDashboardView.Summary;
@@ -40,6 +41,17 @@ public class AdminRepository {
                 ORDER BY attempted_at DESC, id DESC
                 """)
                 .query(AdminPayment.class)
+                .list();
+    }
+
+    // Every account, customers first, then by name.
+    public List<AdminCustomer> findCustomers() {
+        return database.sql("""
+                SELECT id, name, email, role, active
+                FROM customers
+                ORDER BY role = 'ADMIN', name, id
+                """)
+                .query(AdminCustomer.class)
                 .list();
     }
 

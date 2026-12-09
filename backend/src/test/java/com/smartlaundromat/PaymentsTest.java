@@ -69,7 +69,8 @@ class PaymentsTest extends ApiTest {
         reserve(CUSTOMER, washer, start, start.plus(90, ChronoUnit.MINUTES)).andExpect(status().isCreated());
 
         Map<String, Object> payment = latestPayment(washer);
-        assertThat(payment.get("amount_cents")).isEqualTo(1500);
+        // $15.00 for three blocks plus 13% HST.
+        assertThat(payment.get("amount_cents")).isEqualTo(1695);
         assertThat(payment.get("currency")).isEqualTo("CAD");
         assertThat(payment.get("status")).isEqualTo("SUCCEEDED");
         assertThat(payment.get("stripe_payment_intent_id")).isEqualTo("pi_test_paid");
@@ -82,9 +83,11 @@ class PaymentsTest extends ApiTest {
         Instant start = tomorrow();
 
         reserve(CUSTOMER, washer, start, start.plus(30, ChronoUnit.MINUTES))
-                .andExpect(jsonPath("$.payment.amountCents").value(500));
+                .andExpect(jsonPath("$.lines[0].priceCents").value(500))
+                .andExpect(jsonPath("$.lines[0].taxCents").value(65));
         reserve(CUSTOMER, dryer, start, start.plus(30, ChronoUnit.MINUTES))
-                .andExpect(jsonPath("$.payment.amountCents").value(300));
+                .andExpect(jsonPath("$.lines[0].priceCents").value(300))
+                .andExpect(jsonPath("$.lines[0].taxCents").value(39));
     }
 
     @Test
@@ -99,7 +102,7 @@ class PaymentsTest extends ApiTest {
 
         Map<String, Object> payment = latestPayment(washer);
         assertThat(payment.get("status")).isEqualTo("FAILED");
-        assertThat(payment.get("amount_cents")).isEqualTo(500);
+        assertThat(payment.get("amount_cents")).isEqualTo(565);
         assertThat(payment.get("reservation_status")).isEqualTo("Payment Failed");
     }
 
@@ -173,19 +176,13 @@ class PaymentsTest extends ApiTest {
         Instant start = tomorrow();
         Instant end = start.plus(30, ChronoUnit.MINUTES);
 
-        String body = """
-                {
-                    "machineId": %d,
-                    "startsAt": "%s",
-                    "endsAt": "%s"
-                }
-                """.formatted(washer, start, end);
-
-        api.perform(post("/api/reservations")
+        // With no payment method at all, checkout is refused.
+        addToCart(CUSTOMER, washer, start, end).andExpect(status().isCreated());
+        api.perform(post("/api/cart/checkout")
                         .with(user(CUSTOMER).roles("CUSTOMER"))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+                        .content("{}"))
                 .andExpect(status().isBadRequest());
 
         reserve(CUSTOMER, washer, start, end, "")
@@ -320,30 +317,28 @@ class PaymentsTest extends ApiTest {
 
         reserve(CUSTOMER, washer, start, end)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.payment.amountCents")
-                        .value(4000))
-                .andExpect(jsonPath("$.payment.status")
-                        .value("SUCCEEDED"));
+                .andExpect(jsonPath("$.lines[0].priceCents").value(4000))
+                .andExpect(jsonPath("$.totalCents").value(4520))
+                .andExpect(jsonPath("$.lines[0].paymentStatus").value("SUCCEEDED"));
 
         reserve(CUSTOMER, dryer, start, end)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.payment.amountCents")
-                        .value(2400))
-                .andExpect(jsonPath("$.payment.status")
-                        .value("SUCCEEDED"));
+                .andExpect(jsonPath("$.lines[0].priceCents").value(2400))
+                .andExpect(jsonPath("$.totalCents").value(2712))
+                .andExpect(jsonPath("$.lines[0].paymentStatus").value("SUCCEEDED"));
 
         assertThat(latestPayment(washer).get("amount_cents"))
-                .isEqualTo(4000);
+                .isEqualTo(4520);
 
         assertThat(latestPayment(dryer).get("amount_cents"))
-                .isEqualTo(2400);
+                .isEqualTo(2712);
 
         verify(stripe, times(1)).pay(
-                eq("pm_card_visa"), eq(4000),
+                eq("pm_card_visa"), eq(4520),
                 eq("CAD"), any(), any());
 
         verify(stripe, times(1)).pay(
-                eq("pm_card_visa"), eq(2400),
+                eq("pm_card_visa"), eq(2712),
                 eq("CAD"), any(), any());
     }
 }

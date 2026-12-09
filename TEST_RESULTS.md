@@ -2,23 +2,25 @@
 
 Automated tests for the Smart Laundromat API, designed to verify functional requirements, input validation, security, and system reliability.
 
-**Overall result:** 165 tests, 165 passed, 0 failures, 0 errors, 0 skipped.
+**Overall result:** 219 tests, 219 passed, 0 failures, 0 errors, 0 skipped.
 
 **Build status:** SUCCESS
 
-**Execution time:** 21.254 seconds (total Maven build time)
+**Execution time:** 41.758 seconds (total Maven build time)
 
-**Execution date:** November 29, 2026, 18:16:26 (UTC−05:00)
+**Execution date:** December 8, 2026, 20:23:15 (UTC-0500)
 
 ## How the tests work
 
 - The tests are in `backend/src/test/java/com/smartlaundromat`, organized by use case and Section 5 requirement. They use JUnit 5, Spring Boot's test support and MockMvc, which simulates HTTP requests to the API without starting an HTTP server.
 
-- Most tests run inside a database transaction that is rolled back when the test ends. ConcurrencyTest disables the shared test transaction, uses committed fixtures and independent request transactions, and explicitly cleans up its test records.
+- Most tests run inside a database transaction that is rolled back when the test ends. ConcurrencyTest and CAN-06 turn off the shared test transaction so the app's own transactions really commit or roll back, then delete the rows they created. Tests that sign in for real delete the sessions they create.
+
+- Customers book the same way the page does: add a slot to the cart (`POST /api/cart/items`), then check out (`POST /api/cart/checkout`). Amounts include 13% HST, for example $5.00 + $0.65 for one washer block.
 
 - The mocked Stripe payment gateway approves `pm_card_visa`, declines `pm_card_visa_chargeDeclined`, and accepts refunds, so the tests need no Stripe key or internet connection. The AI client is faked the same way, so no Gemini key is needed. The tests exercise application logic, security rules and SQL against PostgreSQL.
 
-- Test environment: Java 25.0.2, Maven 3.10.1, PostgreSQL 19.0.
+- Test environment: Java 21.0.1, Maven 3.10.1, PostgreSQL 15.17. GitHub Actions (`.github/workflows/ci.yml`) runs the same suite on Java 21 and PostgreSQL 15 for every pull request.
 
 ## Test Summary
 
@@ -31,13 +33,20 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC5 – Machine Status Simulation | MachineStatusTest | 20 | 20 | 0 |
 | UC6 – Notifications | NotificationsTest | 6 | 6 | 0 |
 | UC8 – Administration | AdminDashboardTest | 10 | 10 | 0 |
+| UC8 – Account Status | AccountStatusTest | 6 | 6 | 0 |
 | UC9 – Analytics | AnalyticsSummaryTest | 4 | 4 | 0 |
 | UC10 – AI Machine Search | AiSearchTest | 10 | 10 | 0 |
+| Cart, Checkout and Orders (Lecture 7) | CartCheckoutTest | 15 | 15 | 0 |
+| Reservation Cancellation and States | ReservationCancelTest | 9 | 9 | 0 |
 | Section 5.2 – Database Integrity | DatabaseIntegrityTest | 21 | 21 | 0 |
 | Section 5.3 – Transactions and Concurrency | ConcurrencyTest | 8 | 8 | 0 |
 | Sections 5.4–5.5 – Application Security | SecurityTest | 15 | 15 | 0 |
+| Sections 5.4–5.5 – Sessions | SessionSecurityTest | 15 | 15 | 0 |
+| Sections 5.4–5.5 – Production Session Cookie | SecureSessionCookieTest | 1 | 1 | 0 |
+| Sections 5.4–5.5 – Login Rate Limiting | LoginThrottleTest | 5 | 5 | 0 |
+| Sections 5.4–5.5 – Security Headers and Request IDs | SecurityHeadersTest | 3 | 3 | 0 |
 | Section 7 – Performance, Reliability and Observability | ObservabilityTest | 11 | 11 | 0 |
-| **Total** | | **165** | **165** | **0** |
+| **Total** | | **219** | **219** | **0** |
 
 ## Test cases
 
@@ -50,14 +59,14 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC1-03 | Registering with a blank name, invalid email or short password returns 400 | Pass |
 | UC1-04 | Signing in with the correct email and password starts a session with the customer role | Pass |
 | UC1-05 | Signing in with a wrong password or unknown email returns 401 | Pass |
+| UC1-13 | Registration without a CSRF token returns 403 | Pass |
 | UC1-06 | Signing out ends the session | Pass |
 | UC1-07 | Customer pages return 401 when nobody is signed in | Pass |
-| UC1-08 | A signed-in customer can view their own confirmed reservations | Pass |
-| UC1-09 | Customers can only view their own reservations and cannot see another customer's reservations | Pass |
-| UC1-10 | Accessing protected pages after signing out returns 401 | Pass |
-| UC1-11 | Passwords between 8 and 128 characters are accepted, while passwords outside these boundaries return 400 | Pass |
-| UC1-12 | A newly registered customer can sign in immediately and access their empty reservation list | Pass |
-| UC1-13 | Registering without a CSRF token returns 403 | Pass |
+| UC1-08 | A signed-in customer can view their own reservations | Pass |
+| UC1-09 | Customers can only view their own reservations | Pass |
+| UC1-10 | Protected resources cannot be accessed after logout | Pass |
+| UC1-11 | Registration enforces password length boundaries | Pass |
+| UC1-12 | A newly registered customer can immediately sign in | Pass |
 
 ### UC2: Search and select a machine
 
@@ -70,14 +79,14 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC2-05 | Filtering by a type that doesn't exist returns 400 | Pass |
 | UC2-06 | Selecting a machine returns its details, and a deactivated machine shows as unavailable | Pass |
 | UC2-07 | Selecting a machine that doesn't exist returns 404 | Pass |
-| UC2-08 | Combined type and availability filtering: only available machines of the requested type are returned | Pass |
-| UC2-09 | Availability filtering across all machine statuses: reserved, in-use, out-of-service and deactivated machines are excluded | Pass |
-| UC2-10 | Display all machine statuses without availability filtering: all machines are returned with their correct statuses, including deactivated machines as UNAVAILABLE | Pass |
-| UC2-11 | No machines match the search criteria: returns 200 OK with an empty array | Pass |
-| UC2-12 | Case-insensitive and whitespace-tolerant type filtering: machine type is correctly normalized before filtering | Pass |
-| UC2-13 | Missing, empty or blank machine type filter: machines of all types are returned | Pass |
-| UC2-14 | Authentication required for individual machine selection: unauthenticated request returns 401; authenticated request returns machine details | Pass |
-| UC2-15 | Invalid query parameters and machine ID formats: malformed inputs return 400; nonexistent numeric IDs return 404 | Pass |
+| UC2-08 | Filtering by type and availability returns only matching machines | Pass |
+| UC2-09 | Availability filtering excludes all unavailable machine states | Pass |
+| UC2-10 | Browsing without availability filtering displays all machine statuses | Pass |
+| UC2-11 | Searching with no matching machines returns an empty list | Pass |
+| UC2-12 | Machine type filtering ignores capitalization and surrounding spaces | Pass |
+| UC2-13 | Missing or blank machine type returns all machine types | Pass |
+| UC2-14 | Selecting an individual machine requires authentication | Pass |
+| UC2-15 | Invalid query parameters and machine identifiers are rejected | Pass |
 
 ### UC3: Schedule and reserve a machine
 
@@ -95,12 +104,12 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC3-10 | Booking a machine that is out of service or deactivated returns 409 | Pass |
 | UC3-11 | Booking a machine that doesn't exist returns 404 | Pass |
 | UC3-12 | Only signed-in customers can reserve: 401 when signed out, 403 for admins | Pass |
-| UC3-13 | Malformed reservation JSON: returns 400 with structured problem details | Pass |
-| UC3-14 | Identical reservation interval: returns 409 Conflict | Pass |
-| UC3-15 | Reservation overlaps the beginning of an existing reservation: returns 409 Conflict | Pass |
-| UC3-16 | Reservation completely inside an existing reservation: returns 409 Conflict | Pass |
-| UC3-17 | Reservation completely surrounds an existing reservation: returns 409 Conflict | Pass |
-| UC3-18 | Reservation ends exactly when another reservation starts: returns 201 Created with confirmed status | Pass |
+| UC3-13 | Malformed reservation JSON returns 400 with problem details | Pass |
+| UC3-14 | Booking an identical time slot returns 409 | Pass |
+| UC3-15 | Booking that overlaps the beginning of a reservation returns 409 | Pass |
+| UC3-16 | Booking completely inside an existing reservation returns 409 | Pass |
+| UC3-17 | Booking that completely surrounds an existing reservation returns 409 | Pass |
+| UC3-18 | Booking that ends exactly when another reservation starts is allowed | Pass |
 
 ### UC4: Payment
 
@@ -113,38 +122,38 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC4-05 | A declined reservation doesn't appear in the customer's reservations | Pass |
 | UC4-06 | If Stripe can't be reached, the customer gets an error instead of a booking | Pass |
 | UC4-07 | Customers only see their own reservations and payments | Pass |
-| UC4-08 | Unsupported payment method: returns 400 without triggering payment | Pass |
-| UC4-09 | Missing, empty or whitespace-only payment method: returns 400 without triggering payment | Pass |
-| UC4-10 | Overlapping reservation payment prevention: only the valid reservation triggers payment | Pass |
-| UC4-11 | Invalid reservation payment prevention: invalid reservations do not trigger payment | Pass |
-| UC4-12 | Stripe provider failure: returns 502 and no payment record is created | Pass |
-| UC4-13 | Payment records after retry: both failed and successful payment attempts are preserved | Pass |
-| UC4-14 | Maximum-duration pricing: washer costs $40 and dryer costs $24; API, database and gateway amounts match | Pass |
+| UC4-08 | Unsupported payment methods are rejected without charging the customer | Pass |
+| UC4-09 | Missing or empty payment methods return 400 | Pass |
+| UC4-10 | An overlapping reservation does not trigger another payment | Pass |
+| UC4-11 | Invalid reservations do not trigger payment | Pass |
+| UC4-12 | Stripe provider failure does not record a successful payment | Pass |
+| UC4-13 | Failed and successful payment attempts are both recorded after retry | Pass |
+| UC4-14 | Maximum-duration reservations have the correct payment amounts | Pass |
 
 ### UC5: Machine Status Simulation
 
 | ID | Test case (expected behaviour) | Result |
 |---|---|---|
-| UC5-01 | An admin can change an available machine to reserved; the API and database reflect the new status | Pass |
+| UC5-01 | An admin can change an available machine to reserved | Pass |
 | UC5-02 | An admin can change a reserved machine to in use | Pass |
 | UC5-03 | An admin can return an in-use machine to available | Pass |
-| UC5-04 | An admin can mark an available machine as out of service | Pass |
-| UC5-05 | An admin can restore an out-of-service machine to available | Pass |
-| UC5-06 | Invalid, empty, lowercase and whitespace-only statuses return 400 and leave the status unchanged | Pass |
-| UC5-07 | Customers attempting to change machine status receive 403; status remains unchanged | Pass |
-| UC5-08 | Signed-out users attempting to change machine status receive 401; status remains unchanged | Pass |
-| UC5-09 | Booking a reserved machine returns 409 without triggering payment | Pass |
-| UC5-10 | Booking an in-use machine returns 409 without triggering payment | Pass |
-| UC5-11 | Booking an out-of-service machine returns 409 without triggering payment | Pass |
-| UC5-12 | Restoring available status allows a previously rejected booking to succeed with 201 | Pass |
+| UC5-04 | An admin can mark a machine as out of service | Pass |
+| UC5-05 | An admin can restore an out-of-service machine | Pass |
+| UC5-06 | Invalid statuses are rejected without changing the machine | Pass |
+| UC5-07 | Customers cannot change machine status | Pass |
+| UC5-08 | Signed-out users cannot change machine status | Pass |
+| UC5-09 | A reserved machine cannot be booked | Pass |
+| UC5-10 | An in-use machine cannot be booked | Pass |
+| UC5-11 | An out-of-service machine cannot be booked | Pass |
+| UC5-12 | Restoring available status allows reservations again | Pass |
 | UC5-13 | Updating a nonexistent machine returns 404 | Pass |
-| UC5-14 | Repeatedly saving the same status succeeds without changing that status | Pass |
-| UC5-15 | Missing and null statuses return 400 and leave the status unchanged | Pass |
-| UC5-16 | Manual status changes preserve an existing confirmed reservation and successful payment without triggering a refund; the reservation remains visible to the customer | Pass |
-| UC5-17 | Changing one machine status leaves other machines unchanged | Pass |
-| UC5-18 | Availability filtering excludes reserved, in-use and out-of-service machines and includes them again when restored to available | Pass |
-| UC5-19 | Updating machine status without a CSRF token returns 403 and leaves the status unchanged | Pass |
-| UC5-20 | An admin can update a dryer status; the API and database reflect the change | Pass |
+| UC5-14 | Saving the same status repeatedly is allowed | Pass |
+| UC5-15 | Missing and null statuses are rejected | Pass |
+| UC5-16 | Manual status changes preserve existing confirmed reservations | Pass |
+| UC5-17 | Changing one machine does not affect other machines | Pass |
+| UC5-18 | Availability filtering reflects machine status changes | Pass |
+| UC5-19 | Status updates require a CSRF token | Pass |
+| UC5-20 | Dryer status changes are supported and persisted | Pass |
 
 ### UC6: Notifications
 
@@ -172,6 +181,17 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC8-09 | Deactivating a machine cancels and refunds its future reservations and notifies the customer | Pass |
 | UC8-10 | Deactivating a machine keeps reservations that have already started | Pass |
 
+### UC8: Account status
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| ACC-01 | The admin dashboard lists accounts with their role and status | Pass |
+| ACC-02 | A disabled customer cannot sign in, and gets the same message as a wrong password | Pass |
+| ACC-03 | Re-enabling the account lets the customer sign in again | Pass |
+| ACC-04 | Disabling a signed-in customer ends their session on the next request | Pass |
+| ACC-05 | Admin accounts and unknown ids cannot be disabled (404) | Pass |
+| ACC-06 | Only admins can change account status, and only with a CSRF token | Pass |
+
 ### UC9: Analytics
 
 | ID | Test case (expected behaviour) | Result |
@@ -189,14 +209,48 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC10-02 | A valid AI answer returns only the matching machines and says what it understood | Pass |
 | UC10-03 | The AI's answer is normalised: capital letters and spaces are tolerated | Pass |
 | UC10-04 | Values the AI invents are ignored instead of being used | Pass |
-| UC10-05 | Asking for unavailable machines returns busy, reserved, broken and deactivated machines, not free ones | Pass |
-| UC10-06 | Asking for both machine types returns free washers and free dryers | Pass |
+| UC10-05 | Asking for unavailable machines returns busy, reserved, broken and deactivated machines | Pass |
+| UC10-06 | Asking for both machine types that are free returns free washers and free dryers | Pass |
 | UC10-07 | Asking for one specific status returns only machines with that status | Pass |
 | UC10-08 | Asking for several statuses returns machines with any of them | Pass |
 | UC10-09 | If the AI service is unavailable the customer gets 503 and the normal filters still work | Pass |
 | UC10-10 | A blank or over-long query returns 400 without calling the AI | Pass |
 
-### Section 5.2: Database integrity
+### Cart, checkout and orders (lecture 7)
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| CART-01 | Adding slots returns the cart with server prices, 13% HST and the total | Pass |
+| CART-02 | The cart is saved in the database for the customer, and each customer only sees their own | Pass |
+| CART-03 | Checkout makes one order and one Stripe payment for the total, books every slot and empties the cart | Pass |
+| CART-04 | A customer can remove their own cart items, but not another customer's (404) | Pass |
+| CART-05 | The same slot is only added once; an overlapping slot on the same machine is refused | Pass |
+| CART-06 | Adding checks the slot: bad times 400, unknown machine 404, unavailable or booked 409 | Pass |
+| CART-07 | Checkout checks the cart again: a machine that went out of service stops it, and nothing is charged | Pass |
+| CART-08 | If someone else books a slot first, checkout is refused and nothing is booked or charged | Pass |
+| CART-09 | A declined card returns 402, saves the order as PAYMENT_FAILED and keeps the cart for a retry | Pass |
+| CART-10 | Checking out an empty cart returns 409 and charges nothing | Pass |
+| CART-11 | A cart holds at most 10 bookings | Pass |
+| CART-12 | Cancelling one reservation of an order refunds only that reservation's share | Pass |
+| CART-13 | Only signed-in customers can use the cart and orders, and changes need a CSRF token | Pass |
+| CART-14 | The order keeps the price and tax charged for each reservation | Pass |
+| CART-15 | Order state machine: PENDING_PAYMENT can become PAID or PAYMENT_FAILED, and those are final | Pass |
+
+### Reservation cancellation and states
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| CAN-01 | A customer cancels an upcoming paid reservation, is refunded and notified | Pass |
+| CAN-02 | The cancelled time slot can be booked again | Pass |
+| CAN-03 | Another customer's reservation looks not found and is left unchanged | Pass |
+| CAN-04 | A cancelled reservation cannot be cancelled again or refunded twice | Pass |
+| CAN-05 | A reservation that has already started cannot be cancelled | Pass |
+| CAN-06 | If Stripe cannot refund, the whole cancel is rolled back and the answer is 502 | Pass |
+| CAN-07 | Only customers can cancel, and only with a CSRF token | Pass |
+| CAN-08 | The state machine only allows Confirmed -> Payment Failed or Cancelled | Pass |
+| CAN-09 | A declined booking cannot be cancelled (Payment Failed is final) | Pass |
+
+### Section 5.2: Database Integrity
 
 | ID | Test case (expected behaviour) | Result |
 |---|---|---|
@@ -205,71 +259,115 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | DB-03 | Duplicate machine name is rejected | Pass |
 | DB-04 | Invalid machine type is rejected | Pass |
 | DB-05 | Invalid machine status is rejected | Pass |
-| DB-06 | Reservation with nonexistent customer is rejected | Pass |
-| DB-07 | Reservation with nonexistent machine is rejected | Pass |
-| DB-08 | Reservation with NULL machine ID is rejected | Pass |
+| DB-06 | Reservation requires an existing customer | Pass |
+| DB-07 | Reservation requires an existing machine | Pass |
+| DB-08 | Reservation cannot have a NULL machine ID | Pass |
 | DB-09 | Invalid reservation status is rejected | Pass |
-| DB-10 | Reservation ending before its start is rejected | Pass |
-| DB-11 | Overlapping confirmed reservations are rejected by PostgreSQL | Pass |
+| DB-10 | Reservation end must be after its start | Pass |
+| DB-11 | Database rejects overlapping confirmed reservations | Pass |
 | DB-12 | Adjacent reservations are accepted | Pass |
-| DB-13 | Payment with nonexistent reservation is rejected | Pass |
+| DB-13 | Payment requires an existing reservation | Pass |
 | DB-14 | Negative payment amount is rejected | Pass |
 | DB-15 | Invalid payment status is rejected | Pass |
-| DB-16 | Duplicate successful payment for one reservation is rejected | Pass |
-| DB-17 | Notification with nonexistent customer is rejected | Pass |
+| DB-16 | Duplicate successful payment is rejected | Pass |
+| DB-17 | Notification requires an existing customer | Pass |
 | DB-18 | Zero payment amount is rejected | Pass |
-| DB-19 | Payment Failed reservation does not block another booking | Pass |
-| DB-20 | Cancelled reservation does not block another booking | Pass |
+| DB-19 | Failed payment does not block another reservation | Pass |
+| DB-20 | Cancelled reservation does not block another reservation | Pass |
 | DB-21 | Equal reservation start and end times are rejected | Pass |
 
-### Section 5.3: Transactions and concurrency
+### Section 5.3: Transactions and Concurrency
 
 | ID | Test case (expected behaviour) | Result |
 |---|---|---|
-| TX-01 | Two simultaneous identical bookings return one 201 and one 409, with one confirmed reservation and one successful payment | Pass |
-| TX-02 | Simultaneous partially overlapping bookings allow only one success and one payment | Pass |
+| TX-01 | Simultaneous identical bookings allow only one success | Pass |
+| TX-02 | Simultaneous partially overlapping bookings are rejected | Pass |
 | TX-03 | Concurrent bookings on different machines both succeed | Pass |
 | TX-04 | Concurrent adjacent reservations both succeed | Pass |
-| TX-05 | Simultaneous duplicate requests from the same customer allow only one success and one payment | Pass |
-| TX-06 | Five competing customers produce one 201 and four 409 responses, with one reservation and one payment | Pass |
-| TX-07 | A declined payment returns 402 and releases the slot for a subsequent successful checkout | Pass |
-| TX-08 | A payment provider exception returns 502 and rolls back local reservation and payment records without creating a notification | Pass |
+| TX-05 | Duplicate simultaneous requests from one customer | Pass |
+| TX-06 | Five customers compete for one reservation slot | Pass |
+| TX-07 | Failed payment releases the reservation slot | Pass |
+| TX-08 | Payment provider exception rolls back local transaction | Pass |
 
-### Sections 5.4 and 5.5: Application security
+### Sections 5.4 and 5.5: Application Security
 
 | ID | Test case (expected behaviour) | Result |
 |---|---|---|
-| SEC-01 | Registration cannot assign the ADMIN role; the stored role remains CUSTOMER | Pass |
-| SEC-02 | SQL injection attempts in login credentials return 401 | Pass |
-| SEC-03 | SQL injection attempt in machine type filter returns 400 and existing machine remains accessible | Pass |
-| SEC-04 | SQL-like registration name is stored as literal data without damaging customer records | Pass |
-| SEC-05 | Customer name longer than 100 characters returns 400 and creates no account | Pass |
-| SEC-06 | Customer cannot deactivate a machine; request returns 403 and machine remains active | Pass |
-| SEC-07 | Administrator cannot access customer reservations; request returns 403 | Pass |
-| SEC-08 | Administrator cannot access customer notifications; request returns 403 | Pass |
-| SEC-09 | Administrator cannot create customer reservations; request returns 403 | Pass |
-| SEC-10 | Session response does not expose passwords or password hashes | Pass |
+| SEC-01 | Registration cannot assign the ADMIN role | Pass |
+| SEC-02 | SQL injection cannot bypass authentication | Pass |
+| SEC-03 | SQL injection in machine filters is rejected | Pass |
+| SEC-04 | SQL-like registration input is stored as data | Pass |
+| SEC-05 | Excessively long customer name is rejected | Pass |
+| SEC-06 | Customer cannot deactivate a machine | Pass |
+| SEC-07 | Administrator cannot access customer reservations | Pass |
+| SEC-08 | Administrator cannot access customer notifications | Pass |
+| SEC-09 | Administrator cannot create customer reservations | Pass |
+| SEC-10 | Session response does not expose password information | Pass |
 | SEC-11 | Admin dashboard does not expose password hashes | Pass |
-| SEC-12 | Validation errors do not expose rejected passwords or stack traces | Pass |
-| SEC-13 | Malformed registration JSON returns 400 without exposing internal exception details | Pass |
-| SEC-14 | Unauthenticated requests to protected endpoints return 401 | Pass |
-| SEC-15 | Admin machine update without CSRF token returns 403 and leaves status unchanged | Pass |
+| SEC-12 | Validation errors do not expose rejected passwords | Pass |
+| SEC-13 | Malformed requests do not expose internal stack traces | Pass |
+| SEC-14 | Protected endpoints reject unauthenticated requests | Pass |
+| SEC-15 | Admin machine updates require a CSRF token | Pass |
 
-### Section 7: Performance, reliability and observability
+### Sections 5.4 and 5.5: Sessions
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| SESS-01 | The session cookie is HttpOnly, SameSite=Lax, host-only and path / | Pass |
+| SESS-02 | The session id is a random UUID and the session is stored in PostgreSQL | Pass |
+| SESS-03 | Sessions expire after 30 minutes without activity | Pass |
+| SESS-04 | A valid session keeps the user signed in across page loads | Pass |
+| SESS-05 | Signing in issues a new session id, so a fixed id stops working | Pass |
+| SESS-06 | Signing out deletes the server-side session and clears the cookie | Pass |
+| SESS-07 | An expired session is rejected with a session-expired message | Pass |
+| SESS-08 | A made-up session id is rejected | Pass |
+| SESS-09 | A request with no session gets the normal sign-in message | Pass |
+| SESS-10 | Expired sessions are deleted from PostgreSQL by the cleanup job | Pass |
+| SESS-11 | Session ids are never put in URLs or response bodies | Pass |
+| SESS-13 | A customer's session stays valid while the account is unchanged | Pass |
+| SESS-14 | Demoting an admin ends their session, so admin pages are refused at once | Pass |
+| SESS-15 | Promoting a customer ends their session, so they sign in again to get the new role | Pass |
+| SESS-16 | Removing an account ends its session | Pass |
+
+### Sections 5.4 and 5.5: Session cookie in production
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| SESS-12 | With SESSION_COOKIE_SECURE=true the cookie is Secure and uses the __Host- prefix | Pass |
+
+### Sections 5.4 and 5.5: Login rate limiting
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| RATE-01 | After 5 failed attempts, even the right password gets 429 with Retry-After | Pass |
+| RATE-02 | Fewer than 5 failures still allow sign-in, and success clears the count | Pass |
+| RATE-03 | Emails are matched without case or spaces, so the limit cannot be dodged | Pass |
+| RATE-04 | One IP address trying many emails is blocked after 20 failures | Pass |
+| RATE-05 | Unknown emails are limited the same way, so 429 does not reveal accounts | Pass |
+
+### Sections 5.4 and 5.5: Security headers and request IDs
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| HDR-01 | The page and the API send a Content-Security-Policy that blocks inline and outside scripts | Pass |
+| HDR-02 | Every API response carries a new random X-Request-Id | Pass |
+| HDR-03 | A safe X-Request-Id from the caller is kept; an unsafe one is replaced | Pass |
+
+### Section 7: Performance, Reliability and Observability
 
 | ID | Test case (expected behaviour) | Result |
 |---|---|---|
 | OBS-01 | The health endpoint reports the service as UP without signing in | Pass |
 | OBS-02 | The health endpoint hides component details from anonymous callers | Pass |
-| OBS-03 | An admin sees the database component reported as UP in the health report | Pass |
+| OBS-03 | An admin sees the database component in the health report | Pass |
 | OBS-04 | Each API call is logged with its method, path, status and duration | Pass |
 | OBS-05 | A request rejected by security is logged with its 401 status | Pass |
-| OBS-06 | A confirmed reservation is logged with its id, customer, machine, blocks and amount | Pass |
+| OBS-06 | A paid order is logged with its id, customer id, number of reservations and amount | Pass |
 | OBS-07 | A declined payment is logged as a warning | Pass |
-| OBS-08 | Logs identify a customer by database id and contain no email addresses | Pass |
-| OBS-09 | A failing payment provider returns 502 as problem JSON and is logged as an error | Pass |
-| OBS-10 | An unknown API path returns 404 rather than a server error | Pass |
-| OBS-11 | The connection pool is bounded to 20 connections with a 10-second timeout | Pass |
+| OBS-08 | Logs identify a customer by database id and never by email address | Pass |
+| OBS-09 | A failing payment provider returns 502 and is logged as an error | Pass |
+| OBS-10 | An unknown API path returns 404 instead of a server error | Pass |
+| OBS-11 | The connection pool is bounded and gives up rather than queueing forever | Pass |
 
 ## Differences from the Milestone 1 design document
 
@@ -283,13 +381,13 @@ Three tests check behaviour that differs from what the Milestone 1 design docume
 
 ## Testing limitations
 
-- Payment gateway responses are mocked; live Stripe sandbox transactions are not verified by this suite.
+- Payment gateway responses are mocked; live Stripe sandbox transactions, including a cart checkout and a partial refund of one booking, are not verified by this suite.
 
 - Reservation overlap coverage includes sequential requests and concurrent MockMvc requests using independent transactions. This is not a production load test; simultaneous administrator deactivation during checkout is not covered.
 
 - Machine status changes are manual; the suite verifies reservation preservation but does not verify physical usage against reservation schedules.
 
-- Browser-based end-to-end testing, XSS rendering and AI-specific security verification are outside the scope of this suite. Log assertions check the lines the application writes, not log collection or retention in a deployed environment, and the suite does not load-test the connection pool or measure response times under contention. Local rollback tests do not establish atomicity across Stripe and PostgreSQL.
+- The page (cart tab, checkout form, My Bookings) was checked by hand in a browser, not by automated tests. Browser-based end-to-end testing, XSS rendering and AI-specific security verification are outside the scope of this suite. Log assertions check the lines the application writes, not log collection or retention in a deployed environment, and the suite does not load-test the connection pool or measure response times under contention. Local rollback tests do not establish atomicity across Stripe and PostgreSQL.
 
 - AI responses are mocked; live Gemini calls, the fallback between models, and the quality of the AI's interpretation are checked manually, not by this suite.
 

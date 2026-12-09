@@ -26,7 +26,9 @@ public class NotificationListener {
     @EventListener
     public void onReservationCancelled(ReservationCancelled event) {
         String message = "Reservation cancelled: " + event.machineName()
-                + " (reservation #" + event.reservationId() + ") because the machine is no longer available.";
+                + " (reservation #" + event.reservationId() + ")"
+                + (event.reason() == ReservationCancelled.Reason.MACHINE_DEACTIVATED
+                        ? " because the machine is no longer available." : " at your request.");
         if (event.refundedCents() > 0) {
             message += " Your payment of $%d.%02d %s has been refunded."
                     .formatted(event.refundedCents() / 100, event.refundedCents() % 100, event.currency());

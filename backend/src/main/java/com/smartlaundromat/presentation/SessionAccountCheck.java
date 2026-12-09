@@ -18,7 +18,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 // A session remembers who signed in and their role at the moment of sign-in.
-// If the account is later removed or its role changes (for example an admin is
+// If the account is later removed, disabled, or its role changes (for example an admin is
 // demoted to customer), that old session must not keep the old access.
 // So on every request this checks the account in the database. If it is gone or
 // its role no longer matches the session, the session is deleted on the server
@@ -54,9 +54,10 @@ class SessionAccountCheck extends OncePerRequestFilter {
         return auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken);
     }
 
-    // True when the account still exists with exactly the role the session was given.
+    // True when the account still exists, is active, and has exactly the role the session was given.
     private static boolean stillMatches(Authentication auth, Optional<AccountCredentials> account) {
         return account
+                .filter(AccountCredentials::active)
                 .map(current -> auth.getAuthorities().stream()
                         .map(Object::toString)
                         .toList()

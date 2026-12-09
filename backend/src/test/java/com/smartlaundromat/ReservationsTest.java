@@ -37,10 +37,15 @@ class ReservationsTest extends ApiTest {
 
         reserve(CUSTOMER, washer, start, start.plus(60, ChronoUnit.MINUTES))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.machine").value("Test Washer Booking"))
-                .andExpect(jsonPath("$.status").value("Confirmed"))
-                .andExpect(jsonPath("$.payment.amountCents").value(1000))
-                .andExpect(jsonPath("$.payment.status").value("SUCCEEDED"));
+                .andExpect(jsonPath("$.orderNumber").value(org.hamcrest.Matchers.matchesPattern("SL-\\d{6}")))
+                .andExpect(jsonPath("$.status").value("PAID"))
+                .andExpect(jsonPath("$.lines[0].machine").value("Test Washer Booking"))
+                .andExpect(jsonPath("$.lines[0].status").value("Confirmed"))
+                .andExpect(jsonPath("$.lines[0].priceCents").value(1000))
+                .andExpect(jsonPath("$.lines[0].paymentStatus").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.subtotalCents").value(1000))
+                .andExpect(jsonPath("$.taxCents").value(130))
+                .andExpect(jsonPath("$.totalCents").value(1130));
     }
 
     @Test
@@ -100,7 +105,7 @@ class ReservationsTest extends ApiTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.detail").value("Choose a future start time and a valid end time."));
-        api.perform(post("/api/reservations")
+        api.perform(post("/api/cart/items")
                         .with(user(CUSTOMER).roles("CUSTOMER")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"testPaymentMethod\": \"pm_card_visa\"}"))
@@ -165,17 +170,17 @@ class ReservationsTest extends ApiTest {
                 {"machineId": %d, "startsAt": "%s", "endsAt": "%s", "testPaymentMethod": "pm_card_visa"}
                 """.formatted(washer, start, start.plus(30, ChronoUnit.MINUTES));
 
-        api.perform(post("/api/reservations").with(csrf())
+        api.perform(post("/api/cart/items").with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isUnauthorized());
-        api.perform(post("/api/reservations").with(user("admin@example.com").roles("ADMIN")).with(csrf())
+        api.perform(post("/api/cart/items").with(user("admin@example.com").roles("ADMIN")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
     }
     @Test
     @DisplayName("UC3-13: Malformed reservation JSON returns 400 with problem details")
     void malformedReservationJsonReturnsProblemDetail() throws Exception {
-        api.perform(post("/api/reservations")
+        api.perform(post("/api/cart/items")
                         .with(user(CUSTOMER).roles("CUSTOMER")).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"machineId\":"))
@@ -278,6 +283,6 @@ class ReservationsTest extends ApiTest {
                 start,
                 start.plus(60, ChronoUnit.MINUTES))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("Confirmed"));
+                .andExpect(jsonPath("$.lines[0].status").value("Confirmed"));
         }
 }

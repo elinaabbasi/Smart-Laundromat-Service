@@ -119,12 +119,12 @@ class ObservabilityTest extends ApiTest {
     }
 
     @Test
-    @DisplayName("OBS-06: A confirmed reservation is logged with its id, machine, blocks and amount")
+    @DisplayName("OBS-06: A paid order is logged with its id, customer id, number of reservations and amount")
     void confirmedReservationIsLogged() throws Exception {
         reserve(CUSTOMER, washer, start, end).andExpect(status().isCreated());
 
         assertThat(messages()).anyMatch(line -> line.matches(
-                "Reservation \\d+ confirmed: customer \\d+, machine " + washer + ", 1 block\\(s\\), 500 cents"));
+                "Order \\d+ paid: customer \\d+, 1 reservation\\(s\\), 565 cents"));
     }
 
     @Test
@@ -133,7 +133,7 @@ class ObservabilityTest extends ApiTest {
         reserve(CUSTOMER, washer, start, end, DECLINED_CARD).andExpect(status().isPaymentRequired());
 
         assertThat(captured.list).anyMatch(event -> event.getLevel() == Level.WARN
-                && event.getFormattedMessage().contains("payment declined for machine " + washer));
+                && event.getFormattedMessage().contains("payment declined for 565 cents"));
     }
 
     @Test

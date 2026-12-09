@@ -2,6 +2,7 @@ package com.smartlaundromat.business;
 
 import com.smartlaundromat.business.ApplicationException.Reason;
 import com.smartlaundromat.model.AdminDashboardView;
+import com.smartlaundromat.model.AdminDashboardView.AdminCustomer;
 import com.smartlaundromat.model.AdminDashboardView.Summary;
 import com.smartlaundromat.model.Machine.Details;
 import com.smartlaundromat.dataaccess.AccountRepository;
@@ -30,23 +31,24 @@ public class AdminService {
     private final MachineRepository machines;
     private final ReservationRepository reservations;
     private final ApplicationEventPublisher events;
-    private final PaymentGateway payments;
+    private final Refunds refunds;
 
     public AdminService(AccountRepository accounts, AdminRepository admin, MachineRepository machines,
-            ReservationRepository reservations, ApplicationEventPublisher events, PaymentGateway payments) {
+            ReservationRepository reservations, ApplicationEventPublisher events, Refunds refunds) {
         this.accounts = accounts;
         this.admin = admin;
         this.machines = machines;
         this.reservations = reservations;
         this.events = events;
-        this.payments = payments;
+        this.refunds = refunds;
     }
 
     // Reads all dashboard data in one read-only transaction so the tables agree with each other.
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AdminDashboardView dashboard(String email) {
         return new AdminDashboardView(
-                accounts.getName(email), machines.findAllForAdmin(), admin.findReservations(), admin.findPayments());
+                accounts.getName(email), machines.findAllForAdmin(), admin.findReservations(), admin.findPayments(),
+                admin.findCustomers());
     }
 
     // Counts of machines, reservations and completed payments.
@@ -87,11 +89,8 @@ public class AdminService {
             String currency = null;
 
             // Only reservations that were paid for need a refund.
-            PaidPayment paid = reservations.findSuccessfulPayment(reservation.id()).orElse(null);
+            PaidPayment paid = refunds.refundIfPaid(reservation.id());
             if (paid != null) {
-                // The key stops Stripe from refunding the same payment twice if the admin retries.
-                payments.refund(paid.stripePaymentIntentId(), "refund-" + paid.stripePaymentIntentId());
-                reservations.markPaymentRefunded(paid.id());
                 refunded++;
                 refundedCents = paid.amountCents();
                 currency = paid.currency();
@@ -99,13 +98,23 @@ public class AdminService {
 
             // Announce the event. NotificationListener saves the notification.
             events.publishEvent(new ReservationCancelled(reservation.customerId(), reservation.id(),
-                    reservation.machine(), refundedCents, currency));
+                    reservation.machine(), refundedCents, currency, ReservationCancelled.Reason.MACHINE_DEACTIVATED));
             cancelled++;
         }
 
         log.info("Machine {} deactivated: {} reservation(s) cancelled, {} payment(s) refunded",
                 id, cancelled, refunded);
         return machine;
+    }
+
+    // Disables or re-enables a customer account. A disabled customer cannot sign in, and their
+    // current session ends on its next request (SessionAccountCheck sees the change).
+    // Their reservations are kept. Admin accounts cannot be disabled here.
+    public AdminCustomer setCustomerActive(long id, boolean active) {
+        AdminCustomer customer = accounts.setCustomerActive(id, active).orElseThrow(() ->
+                new ApplicationException(Reason.NOT_FOUND, "Customer not found."));
+        log.info("Customer {} {}", id, active ? "enabled" : "disabled");
+        return customer;
     }
 
     // Makes a deactivated machine bookable again.

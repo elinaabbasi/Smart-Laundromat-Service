@@ -27,7 +27,7 @@ class SecureSessionCookieTest extends ApiTest {
     }
 
     @Test
-    @DisplayName("SESS-12: With SESSION_COOKIE_SECURE=true the session cookie is only sent over HTTPS")
+    @DisplayName("SESS-12: With SESSION_COOKIE_SECURE=true the cookie is Secure and uses the __Host- prefix")
     void secureCookie() throws Exception {
         addCustomer(CUSTOMER);
         String setCookie = api.perform(post("/api/login").with(csrf())
@@ -38,6 +38,9 @@ class SecureSessionCookieTest extends ApiTest {
                 .getResponse()
                 .getHeader("Set-Cookie");
 
-        assertThat(setCookie).contains("Secure").contains("HttpOnly").contains("SameSite=Lax");
+        assertThat(setCookie)
+                .startsWith("__Host-SESSION=")
+                .contains("Secure").contains("HttpOnly").contains("SameSite=Lax").contains("Path=/")
+                .doesNotContain("Domain=");
     }
 }

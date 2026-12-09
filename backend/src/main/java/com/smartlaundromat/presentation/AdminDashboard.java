@@ -4,6 +4,7 @@ import java.security.Principal;
 
 import com.smartlaundromat.business.AdminService;
 import com.smartlaundromat.model.AdminDashboardView;
+import com.smartlaundromat.model.AdminDashboardView.AdminCustomer;
 import com.smartlaundromat.model.AdminDashboardView.Summary;
 import com.smartlaundromat.model.Machine.Details;
 
@@ -70,6 +71,19 @@ public class AdminDashboard {
     @PostMapping("/machines/{id}/reactivate")
     public Details reactivateMachine(@PathVariable long id) {
         return admin.reactivateMachine(id);
+    }
+
+    // Disables a customer account: it can no longer sign in and its session ends.
+    // 404 if there is no such customer (admin accounts cannot be disabled).
+    @PostMapping("/customers/{id}/disable")
+    public AdminCustomer disableCustomer(@PathVariable long id) {
+        return admin.setCustomerActive(id, false);
+    }
+
+    // Lets a disabled customer sign in again.
+    @PostMapping("/customers/{id}/enable")
+    public AdminCustomer enableCustomer(@PathVariable long id) {
+        return admin.setCustomerActive(id, true);
     }
 
     // The fields an admin sends for a machine. The annotations check them before the code runs.

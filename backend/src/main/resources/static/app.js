@@ -48,9 +48,17 @@ function clearDashboard() {
   get('notification-list').replaceChildren();
   get('ai-query').value = '';
   get('reservation-form').reset();
+  get('cart-list').replaceChildren();
+  get('cart-count').hidden = true;
+  bookingReservations = [];
+  bookingOrders = [];
+  get('checkout-form').reset();
+  showMessage('cart-error');
+  showMessage('cart-success');
   get('admin-machine-list').replaceChildren();
   get('admin-reservation-list').replaceChildren();
   get('admin-payment-list').replaceChildren();
+  get('admin-customer-list').replaceChildren();
 }
 
 // Sends a request to the server. The session cookie is sent by the browser automatically;
@@ -120,30 +128,135 @@ function showReservationTime(row, reservation) {
   row.querySelector('.reservation-time').replaceChildren(date + ' • ', startTime, '–', endTime);
 }
 
-// Shows the customer's reservations.
+// The customer's reservations and paid orders, from /api/reservations and /api/orders.
+// Both are needed to draw My Bookings, so each one redraws it when it arrives.
+let bookingReservations = [];
+let bookingOrders = [];
+
 function showReservations(customer) {
-  const list = get('reservation-list');
+  bookingReservations = customer.reservations;
+  showBookings();
+}
+
+function showOrders(orders) {
+  bookingOrders = orders;
+  showBookings();
+}
+
+// Draws My Bookings: one group per order (newest first) with its order number, date, subtotal,
+// HST and total, and its reservations underneath. Reservations made before orders existed are
+// shown at the end without an order.
+function showBookings() {
+  const container = get('reservation-list');
+  container.replaceChildren();
+  const byOrder = new Map(bookingOrders.map((order) => [order.orderNumber, []]));
+  const withoutOrder = [];
+  for (const reservation of bookingReservations) {
+    const group = byOrder.get(reservation.orderNumber);
+    if (group) group.push(reservation);
+    else withoutOrder.push(reservation);
+  }
+
+  for (const order of bookingOrders) {
+    const reservations = byOrder.get(order.orderNumber);
+    if (reservations.length === 0) continue;
+    // Inside an order, list the bookings in time order.
+    reservations.sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt));
+    const group = document.createElement('section');
+    group.className = 'order-group';
+    const header = document.createElement('div');
+    header.className = 'order-header';
+    const title = document.createElement('h3');
+    title.textContent = 'Order ' + order.orderNumber;
+    const date = document.createElement('p');
+    date.textContent = new Date(order.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const totals = document.createElement('p');
+    totals.className = 'order-totals';
+    totals.textContent = `Subtotal ${formatCents(order.subtotalCents, order.currency)} · `
+      + `HST ${formatCents(order.taxCents, order.currency)} · `
+      + `Total ${formatCents(order.totalCents, order.currency)}`;
+    header.append(title, date, totals);
+    group.append(header, reservationRows(reservations));
+    container.append(group);
+  }
+
+  if (withoutOrder.length > 0) {
+    const group = document.createElement('section');
+    group.className = 'order-group';
+    if (container.childElementCount > 0) {
+      const title = document.createElement('h3');
+      title.className = 'order-header';
+      title.textContent = 'Earlier bookings';
+      group.append(title);
+    }
+    group.append(reservationRows(withoutOrder));
+    container.append(group);
+  }
+
+  get('empty-reservations').hidden = bookingReservations.length > 0;
+}
+
+// One list of reservation rows, copied from the page template.
+function reservationRows(reservations) {
+  const list = document.createElement('ul');
+  list.className = 'reservation-list';
   const template = get('reservation-template');
-  list.replaceChildren();
-
-  // One row per reservation, copied from the page template.
-  for (const reservation of customer.reservations) {
+  for (const reservation of reservations) {
     const row = template.content.cloneNode(true);
-    row.querySelector('h3').textContent = reservation.machine;
+    row.querySelector('h4').textContent = reservation.machine;
     row.querySelector('.reservation-status').textContent = formatLabel(reservation.status);
-
     showReservationTime(row, reservation);
+
+    // What this booking cost, including its HST, or what was refunded.
+    const summary = row.querySelector('.payment-summary');
     if (reservation.payment?.status === 'SUCCEEDED') {
-      const summary = row.querySelector('.payment-summary');
-      summary.textContent = 'Payment completed · ' + formatPaymentAmount(reservation.payment);
+      summary.textContent = 'Paid ' + formatPaymentAmount(reservation.payment) + ' incl. HST';
       summary.hidden = false;
+    } else if (reservation.payment?.status === 'REFUNDED') {
+      summary.textContent = 'Refunded ' + formatPaymentAmount(reservation.payment);
+      summary.hidden = false;
+    }
+
+    // Upcoming confirmed bookings can be cancelled. The server checks this again.
+    const cancel = row.querySelector('.cancel-reservation');
+    if (reservation.status === 'Confirmed' && new Date(reservation.startsAt) > new Date()) {
+      cancel.hidden = false;
+      const error = row.querySelector('.reservation-error');
+      cancel.addEventListener('click', () => cancelReservation(reservation, cancel, error));
     }
     list.append(row);
   }
-
-  get('empty-reservations').hidden = customer.reservations.length > 0;
+  return list;
 }
 
+
+// Cancels one of the customer's upcoming reservations. A paid booking is refunded.
+async function cancelReservation(reservation, button, error) {
+  if (!window.confirm(`Cancel your ${reservation.machine} reservation? A paid booking is refunded.`)) return;
+  button.disabled = true;
+  setMessage(error);
+  try {
+    const response = await submitWithCsrf(`/api/reservations/${reservation.id}/cancel`);
+    if (response.status === 401) return;
+    if (!response.ok) {
+      // The server explains why, for example the booking has already started.
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Could not cancel the reservation. Please try again.');
+    }
+    await reloadReservations();
+    loadOrders();
+    loadNotifications();
+  } catch (failure) {
+    setMessage(error, failure instanceof TypeError ? 'Could not connect. Please try again.' : failure.message);
+    button.disabled = false;
+  }
+}
+
+// Reloads the customer's reservations list from the server.
+async function reloadReservations() {
+  const response = await apiFetch('/api/reservations', { cache: 'no-store' });
+  if (response.ok) showReservations(await response.json());
+}
 
 // UC6: show the customer's notifications.
 async function loadNotifications() {
@@ -181,19 +294,45 @@ async function loadNotifications() {
 
 
 
+// Customer tabs. "Book" shows machines, notifications and My Bookings; "Cart" shows the cart.
+// The tab is kept in the address (#book or #cart), so refreshing or Back stays on it.
+const BOOK_SECTIONS = ['customer-machines', 'customer-notifications', 'customer-reservations'];
+
+function currentTab() {
+  return location.hash === '#cart' ? 'cart' : 'book';
+}
+
+// Shows one customer tab, or no customer sections at all for an admin (tab = null).
+function showCustomerTab(tab) {
+  for (const id of BOOK_SECTIONS) get(id).hidden = tab !== 'book';
+  get('customer-cart').hidden = tab !== 'cart';
+  for (const [name, link] of [['book', get('tab-book')], ['cart', get('tab-cart')]]) {
+    if (name === tab) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+// Switching tabs changes the address, so follow it. Ignore it when the dashboard is not shown.
+window.addEventListener('hashchange', () => {
+  if (!get('dashboard').hidden && !get('customer-tabs').hidden) {
+    showCustomerTab(currentTab());
+    get('dashboard-title').focus();
+  }
+});
+
 // Shows the admin dashboard or the customer dashboard, depending on the role.
 function showDashboard(account, isAdmin) {
   const heading = get('dashboard-title');
   heading.textContent = isAdmin
     ? 'Admin dashboard'
     : `${account.name}'s Dashboard`;
-  get('customer-reservations').hidden = isAdmin;
-  get('customer-machines').hidden = isAdmin;
-  get('customer-notifications').hidden = isAdmin;
+  get('customer-tabs').hidden = isAdmin;
+  showCustomerTab(isAdmin ? null : currentTab());
   get('admin-summary').hidden = !isAdmin;
   get('admin-machines').hidden = !isAdmin;
   get('admin-reservations').hidden = !isAdmin;
   get('admin-payments').hidden = !isAdmin;
+  get('admin-customers').hidden = !isAdmin;
 
   if (isAdmin) {
     showAdminDashboard(account);
@@ -201,6 +340,8 @@ function showDashboard(account, isAdmin) {
     reservationPricing = account.pricing ?? defaultReservationPricing;
     showReservations(account);
     loadMachines();
+    loadCart();
+    loadOrders();
     loadNotifications();
   }
   showMessage('sign-out-error');
@@ -439,6 +580,56 @@ function showAdminDashboard(account) {
   }
   get('admin-payments-empty').hidden = account.payments.length > 0;
   get('admin-payments-table').hidden = account.payments.length === 0;
+
+  showAdminCustomers(account.customers);
+}
+
+// Accounts table. Customers can be disabled or enabled; admin accounts cannot.
+function showAdminCustomers(customers) {
+  const list = get('admin-customer-list');
+  list.replaceChildren();
+  showMessage('admin-customers-error');
+  for (const customer of customers) {
+    const row = list.insertRow();
+    row.insertCell().textContent = customer.name;
+    row.insertCell().textContent = customer.email;
+    row.insertCell().textContent = formatLabel(customer.role);
+    row.insertCell().textContent = customer.active ? 'Active' : 'Disabled';
+    const action = row.insertCell();
+    if (customer.role !== 'CUSTOMER') continue;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = customer.active ? 'Disable' : 'Enable';
+    button.addEventListener('click', () => setCustomerActive(customer, button));
+    action.append(button);
+  }
+}
+
+// Disables or enables one customer account, then redraws its row.
+async function setCustomerActive(customer, button) {
+  const verb = customer.active ? 'disable' : 'enable';
+  if (customer.active && !window.confirm(`Disable ${customer.email}? They will be signed out and cannot sign in.`)) {
+    return;
+  }
+  button.disabled = true;
+  showMessage('admin-customers-error');
+  try {
+    const response = await submitWithCsrf(`/api/admin/customers/${customer.id}/${verb}`);
+    if (response.status === 401) return;
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Could not change the account. Please try again.');
+    }
+    // Reload the dashboard so every table shows the new state.
+    const dashboard = await apiFetch('/api/admin', { cache: 'no-store' });
+    if (dashboard.ok) showAdminCustomers((await dashboard.json()).customers);
+  } catch (failure) {
+    showMessage('admin-customers-error',
+      failure instanceof TypeError ? 'Could not connect. Please try again.' : failure.message);
+    button.disabled = false;
+  }
 }
 
 // Register form: creates the account, then shows the sign-in panel.
@@ -488,6 +679,11 @@ signInForm.addEventListener('submit', async (event) => {
     const fields = new URLSearchParams(new FormData(signInForm));
     const response = await submitWithCsrf('/api/login', fields);
     if (response.status === 401) throw new Error('Your email or password is incorrect.');
+    if (response.status === 429) {
+      // Too many failed attempts: the server says how long to wait.
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Too many failed sign-in attempts. Please wait and try again.');
+    }
     if (!response.ok) throw new Error('We could not sign you in. Please try again.');
 
     signInForm.reset();
@@ -553,7 +749,8 @@ const defaultReservationPricing = {
   currency: 'CAD',
   blockMinutes: 30,
   blockRatesCents: { WASHER: 500, DRYER: 300 },
-  maxBlocks: 8
+  maxBlocks: 8,
+  taxRate: 0.13
 };
 // The machine the customer picked, if any.
 let selectedMachine = null;
@@ -794,7 +991,8 @@ reservationStart.addEventListener('input', updateReservationSummary);
 reservationStartOccurrence.addEventListener('change', updateReservationSummary);
 get('reservation-duration').addEventListener('change', updateReservationSummary);
 
-// Reserve button: checks the form, then sends the booking and payment to the server.
+// Add to cart button: checks the form, then adds the slot to the customer's cart on the server.
+// Nothing is paid yet: payment happens once for the whole cart at checkout.
 reservationForm.addEventListener('submit', async (event) => {
   event.preventDefault();
 
@@ -825,85 +1023,158 @@ reservationForm.addEventListener('submit', async (event) => {
     return;
   }
 
+  // Only the machine and times are sent. The server works out the price.
+  const item = {
+    machineId: selectedMachine.id,
+    startsAt: start.toISOString(),
+    endsAt: reservationEndTime(start, blocks).toISOString()
+  };
+
+  button.disabled = true;
+  try {
+    const response = await submitWithCsrf('/api/cart/items', JSON.stringify(item), 'application/json');
+    if (response.status === 401) return;
+    if (!response.ok) {
+      // The server explains the problem, for example the slot is already booked.
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Could not add this to your cart.');
+    }
+    showCart(await response.json());
+    showMessage('reservation-success', `${selectedMachine.name} added to your cart. Open the Cart tab to check out.`);
+  } catch (error) {
+    showMessage('reservation-error',
+      error instanceof TypeError ? 'Could not connect. Please try again.' : error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+/* Lecture 7: shopping cart, checkout and orders. */
+
+// A money amount like $11.30, from cents.
+function formatCents(cents, currency) {
+  return formatPaymentAmount({ amountCents: cents, currency });
+}
+
+// Loads the customer's cart from the server.
+async function loadCart() {
+  showMessage('cart-error');
+  try {
+    const response = await apiFetch('/api/cart', { cache: 'no-store' });
+    if (response.status === 401) return;
+    if (!response.ok) throw new Error();
+    showCart(await response.json());
+  } catch {
+    showMessage('cart-error', 'Could not load your cart. Please refresh the page.');
+  }
+}
+
+// Draws the cart. Prices, HST and the total all come from the server.
+function showCart(cart) {
+  const list = get('cart-list');
+  const template = get('cart-item-template');
+  list.replaceChildren();
+  for (const item of cart.items) {
+    const row = template.content.cloneNode(true);
+    row.querySelector('h3').textContent = item.machine;
+    showReservationTime(row, item);
+    row.querySelector('.cart-price').textContent = formatCents(item.priceCents, cart.currency);
+    row.querySelector('.cart-unavailable').hidden = item.available;
+    const remove = row.querySelector('.remove-cart-item');
+    remove.setAttribute('aria-label', `Remove ${item.machine} from cart`);
+    remove.addEventListener('click', () => removeCartItem(item.id, remove));
+    list.append(row);
+  }
+  const hasItems = cart.items.length > 0;
+  get('cart-empty').hidden = hasItems;
+  get('checkout-form').hidden = !hasItems;
+  get('cart-title').textContent = hasItems ? `Cart (${cart.items.length})` : 'Cart';
+  // The count on the Cart tab in the header.
+  const count = get('cart-count');
+  count.textContent = cart.items.length;
+  count.hidden = !hasItems;
+  const items = cart.items.length === 1 ? '1 item' : `${cart.items.length} items`;
+  get('tab-cart').setAttribute('aria-label', hasItems ? `Cart, ${items}` : 'Cart, empty');
+  get('cart-subtotal').textContent = formatCents(cart.subtotalCents, cart.currency);
+  get('cart-tax').textContent = formatCents(cart.taxCents, cart.currency);
+  get('cart-total').textContent = formatCents(cart.totalCents, cart.currency);
+}
+
+// Removes one item from the cart.
+async function removeCartItem(itemId, button) {
+  button.disabled = true;
+  showMessage('cart-error');
+  showMessage('cart-success');
+  try {
+    const response = await submitWithCsrf(`/api/cart/items/${itemId}`, undefined, undefined, 'DELETE');
+    if (response.status === 401) return;
+    if (!response.ok) throw new Error();
+    showCart(await response.json());
+  } catch {
+    showMessage('cart-error', 'Could not remove the item. Please try again.');
+    button.disabled = false;
+  }
+}
+
+// Check out button: one payment for everything in the cart.
+get('checkout-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = get('checkout-button');
+  if (button.disabled) return;
+  showMessage('cart-error');
+  showMessage('cart-success');
+
   // The four test card fields must be filled in, but their values are never sent.
-  const dummyFields = get('reservation-form').querySelectorAll('.test-card input');
+  const dummyFields = get('checkout-form').querySelectorAll('.test-card input');
   const blankField = Array.from(dummyFields).find((field) => !field.value.trim());
   if (blankField) {
-    showMessage('reservation-error', 'Complete all four payment fields.');
+    showMessage('cart-error', 'Complete all four payment fields.');
     blankField.focus();
     return;
   }
 
   // The text fields stay in the browser. Only a fixed test method goes to the server.
-  const reservation = {
-    machineId: selectedMachine.id,
-    startsAt: start.toISOString(),
-    endsAt: reservationEndTime(start, blocks).toISOString(),
+  const payment = {
     testPaymentMethod: get('test-payment-decline').checked ? 'pm_card_visa_chargeDeclined' : 'pm_card_visa'
   };
 
   button.disabled = true;
   try {
-    const response = await submitWithCsrf(
-      '/api/reservations',
-      JSON.stringify(reservation),
-      'application/json'
-    );
-
-    // Turn each error status into a clear message for the customer.
-    if (response.status === 402) {
-      throw new Error('Payment declined. Please try again.');
-    }
-
-    if (response.status === 503) {
-      throw new Error('Stripe test payments are unavailable. Check the server’s test key.');
-    }
-
-    if (response.status === 502) {
-      throw new Error('Stripe did not confirm the test payment. Please try again.');
-    }
-
-    if (response.status === 404 || response.status === 409) {
-      throw new Error('This machine is unavailable or already reserved for the selected time.');
-    }
-
-    if (response.status === 400) {
-      throw new Error('Please check your reservation details.');
-    }
-
+    const response = await submitWithCsrf('/api/cart/checkout', JSON.stringify(payment), 'application/json');
+    if (response.status === 401) return;
+    if (response.status === 402) throw new Error('Payment declined. Your cart is saved, so you can try again.');
+    if (response.status === 503) throw new Error('Stripe test payments are unavailable. Check the server’s test key.');
+    if (response.status === 502) throw new Error('Stripe did not confirm the test payment. Please try again.');
     if (!response.ok) {
-      throw new Error('Could not create reservation.');
+      // For example, a machine in the cart is no longer available. The server names it.
+      const problem = await response.json().catch(() => null);
+      await loadCart();
+      throw new Error(problem?.detail ?? 'Could not complete checkout.');
     }
 
-    showMessage(
-      'reservation-success',
-      'Payment accepted. Your reservation is confirmed.'
-    );
-
-    get('reservation-form').reset();
-    if (selectedMachine) prepareReservationSchedule();
-
-    // Reload the reservations and notifications so the new booking shows up.
-    const reservationsResponse = await apiFetch(
-      '/api/reservations',
-      { cache: 'no-store' }
-    );
-
-    if (reservationsResponse.ok) {
-      showReservations(await reservationsResponse.json());
-    }
-
+    const order = await response.json();
+    get('checkout-form').reset();
+    showMessage('cart-success',
+      `Payment accepted. Order ${order.orderNumber} is confirmed: ${formatCents(order.totalCents, order.currency)}. `
+      + 'It is under My Bookings on the Book tab.');
+    // Reload everything the order changed.
+    await loadCart();
+    await reloadReservations();
+    loadOrders();
     loadNotifications();
-
   } catch (error) {
-    showMessage(
-      'reservation-error',
-      error.message || 'Could not create reservation.'
-    );
+    showMessage('cart-error', error instanceof TypeError ? 'Could not connect. Please try again.' : error.message);
   } finally {
     button.disabled = false;
   }
 });
+
+// Loads the customer's paid orders.
+async function loadOrders() {
+  const response = await apiFetch('/api/orders', { cache: 'no-store' }).catch(() => null);
+  if (response?.ok) showOrders(await response.json());
+}
+
 
 // Another tab signed in or out, so reload this tab's account.
 accountChanges?.addEventListener('message', () => {

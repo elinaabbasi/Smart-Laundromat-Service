@@ -5,6 +5,8 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -171,11 +173,11 @@ class AdminDashboardTest extends ApiTest {
                 .query(String.class)
                 .single();
         assertThat(paymentStatus).isEqualTo("REFUNDED");
-        verify(stripe).refund("pi_test_paid", "refund-pi_test_paid");
+        verify(stripe).refund(eq("pi_test_paid"), eq(565), org.mockito.ArgumentMatchers.startsWith("refund-pi_test_paid-"));
 
         api.perform(get("/api/notifications").with(user(CUSTOMER).roles("CUSTOMER")))
                 .andExpect(jsonPath("$[0].message", startsWith("Reservation cancelled: Test Washer Cancel")))
-                .andExpect(jsonPath("$[0].message", containsString("$5.00 CAD has been refunded")));
+                .andExpect(jsonPath("$[0].message", containsString("$5.65 CAD has been refunded")));
     }
 
     @Test
@@ -203,6 +205,6 @@ class AdminDashboardTest extends ApiTest {
                 .query(String.class)
                 .single();
         assertThat(reservationStatus).isEqualTo("Confirmed");
-        verify(stripe, never()).refund(any(), any());
+        verify(stripe, never()).refund(any(), anyInt(), any());
     }
 }

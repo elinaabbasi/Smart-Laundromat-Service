@@ -103,8 +103,10 @@ class NotificationsTest extends ApiTest {
     @Test
     @DisplayName("UC6-06: A ReservationCancelled event creates a cancellation notification, mentioning a refund only if there was one")
     void cancelledEventCreatesNotification() {
-        events.publishEvent(new ReservationCancelled(customerId, 7, "Test Washer Notify", 500, "CAD"));
-        events.publishEvent(new ReservationCancelled(customerId, 8, "Test Washer Notify", 0, null));
+        events.publishEvent(new ReservationCancelled(customerId, 7, "Test Washer Notify", 500, "CAD",
+                ReservationCancelled.Reason.MACHINE_DEACTIVATED));
+        events.publishEvent(new ReservationCancelled(customerId, 8, "Test Washer Notify", 0, null,
+                ReservationCancelled.Reason.MACHINE_DEACTIVATED));
 
         List<String> messages = database.sql("SELECT message FROM notifications WHERE customer_id = :id")
                 .param("id", customerId)
