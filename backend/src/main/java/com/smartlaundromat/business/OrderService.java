@@ -132,10 +132,13 @@ public class OrderService {
 
         // One Stripe payment for the whole order. Retrying the same checkout after a timeout
         // sends the same idempotency key, so Stripe does not charge twice.
-        StringBuilder checkout = new StringBuilder("laundromat-order:" + account.id());
+        // The key is built from the cart item ids, not the machines and times: after a booking is
+        // cancelled, adding the same slot again makes a new cart item and so a new key. Otherwise
+        // Stripe would replay the old, refunded payment (it keeps keys for 24 hours) and the new
+        // booking would never be charged.
+        StringBuilder checkout = new StringBuilder("laundromat-order:" + account.id() + ":items");
         for (StoredItem item : items) {
-            checkout.append(':').append(item.machineId()).append('@').append(item.startsAt().toInstant())
-                    .append('-').append(item.endsAt().toInstant());
+            checkout.append(':').append(item.id());
         }
         checkout.append(':').append(subtotal + tax).append(':').append(currency).append(':').append(testPaymentMethod);
         PaymentGateway.Result result = payments.pay(testPaymentMethod, subtotal + tax, currency,
