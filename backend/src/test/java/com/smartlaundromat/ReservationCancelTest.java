@@ -222,4 +222,55 @@ class ReservationCancelTest extends ApiTest {
         cancel(CUSTOMER, id).andExpect(status().isConflict());
         assertThat(reservationStatus(id)).isEqualTo("Payment Failed");
     }
+
+    private ResultActions adminCancel(long id) throws Exception {
+        return api.perform(post("/api/admin/reservations/{id}/cancel", id)
+                .with(user("cancel.admin@example.com").roles("ADMIN"))
+                .with(csrf()));
+    }
+
+    @Test
+    @DisplayName("CAN-10: An admin cancels a customer's upcoming booking; it is refunded and the customer is notified")
+    void adminCancelRefundsAndNotifies() throws Exception {
+        long id = book(CUSTOMER);
+
+        adminCancel(id)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("Cancelled"))
+                .andExpect(jsonPath("$.refundedCents").value(1130));
+
+        assertThat(reservationStatus(id)).isEqualTo("Cancelled");
+        assertThat(paymentStatus(id)).isEqualTo("REFUNDED");
+        verify(stripe).refund("pi_test_paid", 1130, "refund-pi_test_paid-" + id);
+        api.perform(get("/api/notifications").with(user(CUSTOMER).roles("CUSTOMER")))
+                .andExpect(jsonPath("$[0].message", containsString("by the laundromat")))
+                .andExpect(jsonPath("$[0].message", containsString("$11.30 CAD has been refunded")));
+    }
+
+    @Test
+    @DisplayName("CAN-11: Admins follow the same rules: no second cancel, no unknown id, customers cannot use it")
+    void adminCancelRules() throws Exception {
+        long id = book(CUSTOMER);
+        adminCancel(id).andExpect(status().isOk());
+        adminCancel(id).andExpect(status().isConflict());
+        adminCancel(999_999_999L).andExpect(status().isNotFound());
+
+        long other = book(OTHER);
+        api.perform(post("/api/admin/reservations/{id}/cancel", other)
+                        .with(user(CUSTOMER).roles("CUSTOMER")).with(csrf()))
+                .andExpect(status().isForbidden());
+        assertThat(reservationStatus(other)).isEqualTo("Confirmed");
+    }
+
+    @Test
+    @DisplayName("CAN-12: An admin cannot cancel a booking that has already started")
+    void adminCannotCancelStarted() throws Exception {
+        long id = book(CUSTOMER);
+        database.sql("UPDATE reservations SET starts_at = now() - interval '10 minutes', ends_at = now() + interval '50 minutes' WHERE id = :id")
+                .param("id", id).update();
+
+        adminCancel(id).andExpect(status().isConflict());
+        assertThat(reservationStatus(id)).isEqualTo("Confirmed");
+        verify(stripe, never()).refund(any(), anyInt(), any());
+    }
 }

@@ -2,13 +2,13 @@
 
 Automated tests for the Smart Laundromat API, designed to verify functional requirements, input validation, security, and system reliability.
 
-**Overall result:** 219 tests, 219 passed, 0 failures, 0 errors, 0 skipped.
+**Overall result:** 232 tests, 232 passed, 0 failures, 0 errors, 0 skipped.
 
 **Build status:** SUCCESS
 
-**Execution time:** 41.758 seconds (total Maven build time)
+**Execution time:** 42.907 seconds (total Maven build time)
 
-**Execution date:** December 8, 2026, 20:23:15 (UTC-0500)
+**Execution date:** December 8, 2026, 20:47:50 (UTC-0500)
 
 ## How the tests work
 
@@ -36,8 +36,8 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | UC8 – Account Status | AccountStatusTest | 6 | 6 | 0 |
 | UC9 – Analytics | AnalyticsSummaryTest | 4 | 4 | 0 |
 | UC10 – AI Machine Search | AiSearchTest | 10 | 10 | 0 |
-| Cart, Checkout and Orders (Lecture 7) | CartCheckoutTest | 15 | 15 | 0 |
-| Reservation Cancellation and States | ReservationCancelTest | 9 | 9 | 0 |
+| Cart, Checkout and Orders (Lecture 7) | CartCheckoutTest | 17 | 17 | 0 |
+| Reservation Cancellation and States | ReservationCancelTest | 12 | 12 | 0 |
 | Section 5.2 – Database Integrity | DatabaseIntegrityTest | 21 | 21 | 0 |
 | Section 5.3 – Transactions and Concurrency | ConcurrencyTest | 8 | 8 | 0 |
 | Sections 5.4–5.5 – Application Security | SecurityTest | 15 | 15 | 0 |
@@ -46,7 +46,8 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | Sections 5.4–5.5 – Login Rate Limiting | LoginThrottleTest | 5 | 5 | 0 |
 | Sections 5.4–5.5 – Security Headers and Request IDs | SecurityHeadersTest | 3 | 3 | 0 |
 | Section 7 – Performance, Reliability and Observability | ObservabilityTest | 11 | 11 | 0 |
-| **Total** | | **219** | **219** | **0** |
+| Section 7 – Live Updates (Server-Sent Events) | LiveUpdatesTest | 8 | 8 | 0 |
+| **Total** | | **232** | **232** | **0** |
 
 ## Test cases
 
@@ -235,6 +236,8 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | CART-13 | Only signed-in customers can use the cart and orders, and changes need a CSRF token | Pass |
 | CART-14 | The order keeps the price and tax charged for each reservation | Pass |
 | CART-15 | Order state machine: PENDING_PAYMENT can become PAID or PAYMENT_FAILED, and those are final | Pass |
+| CART-16 | Booking a slot again after cancelling it is charged again (new Stripe idempotency key) | Pass |
+| CART-17 | Retrying the same cart with the same card reuses the key, so Stripe cannot charge twice | Pass |
 
 ### Reservation cancellation and states
 
@@ -249,6 +252,9 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | CAN-07 | Only customers can cancel, and only with a CSRF token | Pass |
 | CAN-08 | The state machine only allows Confirmed -> Payment Failed or Cancelled | Pass |
 | CAN-09 | A declined booking cannot be cancelled (Payment Failed is final) | Pass |
+| CAN-10 | An admin cancels a customer's upcoming booking; it is refunded and the customer is notified | Pass |
+| CAN-11 | Admins follow the same rules: no second cancel, no unknown id, customers cannot use it | Pass |
+| CAN-12 | An admin cannot cancel a booking that has already started | Pass |
 
 ### Section 5.2: Database Integrity
 
@@ -368,6 +374,19 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | OBS-09 | A failing payment provider returns 502 and is logged as an error | Pass |
 | OBS-10 | An unknown API path returns 404 instead of a server error | Pass |
 | OBS-11 | The connection pool is bounded and gives up rather than queueing forever | Pass |
+
+### Section 7: Live updates (Server-Sent Events)
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| LIVE-01 | Only signed-in users can open a live connection | Pass |
+| LIVE-02 | A signed-in customer or admin gets an event stream that starts with "ready" | Pass |
+| LIVE-03 | When an admin changes a machine, open customer pages are told at once, without a refresh | Pass |
+| LIVE-04 | A new or cancelled booking is pushed as "bookings" | Pass |
+| LIVE-05 | A change that is rolled back is never announced | Pass |
+| LIVE-06 | Messages only say what kind of thing changed, never any data | Pass |
+| LIVE-07 | A change made on another app instance reaches pages on this one (PostgreSQL NOTIFY) | Pass |
+| LIVE-08 | Anything but a plain change word on the channel is ignored | Pass |
 
 ## Differences from the Milestone 1 design document
 

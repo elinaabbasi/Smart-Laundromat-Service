@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7faff">
   <title>Smart Laundromat</title>
-  <link rel="stylesheet" href="styles.css?v=14">
-  <script type="module" src="app.js?v=20"></script>
+  <link rel="stylesheet" href="styles.css?v=15">
+  <script type="module" src="app.js?v=23"></script>
 </head>
 
 <body>
@@ -113,6 +113,8 @@
       <!-- Admin: all reservations. -->
       <section id="admin-reservations" aria-labelledby="admin-reservations-title" hidden>
         <h2 id="admin-reservations-title">Reservations</h2>
+        <p id="admin-reservations-error" class="error" role="alert" hidden></p>
+        <p id="admin-reservations-success" class="success" role="status" hidden></p>
         <p id="admin-reservations-empty" class="empty" hidden>No reservations yet.</p>
         <div id="admin-reservations-table" class="admin-table-scroll" tabindex="0" role="region"
           aria-labelledby="admin-reservations-title">
@@ -124,6 +126,7 @@
                 <th scope="col">Customer</th>
                 <th scope="col">Scheduled time</th>
                 <th scope="col">Status</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
               </tr>
             </thead>
             <tbody id="admin-reservation-list"></tbody>
@@ -377,6 +380,7 @@
       </td>
       <td class="reservation-time"><time class="start-time"></time> – <time class="end-time"></time></td>
       <td class="admin-reservation-status"></td>
+      <td><button class="admin-cancel-reservation secondary" type="button" hidden>Cancel and refund</button></td>
     </tr>
   </template>
 

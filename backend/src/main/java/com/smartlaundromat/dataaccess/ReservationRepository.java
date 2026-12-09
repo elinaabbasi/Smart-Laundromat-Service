@@ -145,6 +145,19 @@ public class ReservationRepository {
                 .optional();
     }
 
+    // Locks any customer's reservation until the transaction ends. Only for admins.
+    public Optional<LockedReservation> lockById(long reservationId) {
+        return database.sql("""
+                SELECT id, customer_id, machine, starts_at, ends_at, status
+                FROM reservations
+                WHERE id = :id
+                FOR UPDATE
+                """)
+                .param("id", reservationId)
+                .query(LockedReservation.class)
+                .optional();
+    }
+
     // Cancels a machine's confirmed reservations that have not started yet, and returns them.
     // RETURNING gives back the changed rows, so the caller can refund each one.
     public List<CancelledReservation> cancelUpcomingForMachine(long machineId) {
@@ -188,6 +201,10 @@ public class ReservationRepository {
     // One of a customer's reservations, as checked before cancelling.
     public record OwnedReservation(long id, String machine, OffsetDateTime startsAt, OffsetDateTime endsAt,
                                    String status) {}
+
+    // A reservation an admin is about to cancel, with its customer.
+    public record LockedReservation(long id, long customerId, String machine, OffsetDateTime startsAt,
+                                    OffsetDateTime endsAt, String status) {}
 
     // A reservation that was just cancelled.
     public record CancelledReservation(long id, long customerId, String machine) {}

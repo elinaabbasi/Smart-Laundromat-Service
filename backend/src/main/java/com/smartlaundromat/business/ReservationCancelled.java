@@ -5,5 +5,5 @@ package com.smartlaundromat.business;
 public record ReservationCancelled(long customerId, long reservationId, String machineName,
                                    int refundedCents, String currency, Reason reason) {
     // Why the reservation was cancelled. It decides the wording of the notification.
-    public enum Reason { CUSTOMER_REQUEST, MACHINE_DEACTIVATED }
+    public enum Reason { CUSTOMER_REQUEST, MACHINE_DEACTIVATED, ADMIN_REQUEST }
 }

@@ -810,3 +810,10 @@ form .primary {
   border-top: 0;
   margin-top: 0;
 }
+
+/* Short values and the cancel button stay on one line; the table scrolls sideways if needed. */
+.admin-table .reservation-id,
+.admin-table .admin-reservation-status,
+.admin-cancel-reservation {
+  white-space: nowrap;
+}

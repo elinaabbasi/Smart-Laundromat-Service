@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentCaptor.forClass;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -317,5 +318,37 @@ class CartCheckoutTest extends ApiTest {
                 assertThat(from.canMoveTo(to)).isFalse();
             }
         }
+    }
+
+    @Test
+    @DisplayName("CART-16: Booking a slot again after cancelling it is charged again (new Stripe idempotency key)")
+    void rebookAfterCancelIsCharged() throws Exception {
+        addToCart(CUSTOMER, washer, start, plus(60)).andExpect(status().isCreated());
+        String body = checkout(CUSTOMER, "pm_card_visa").andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long reservationId = ((Number) JsonPath.read(body, "$.lines[0].reservationId")).longValue();
+        api.perform(post("/api/reservations/{id}/cancel", reservationId)
+                        .with(user(CUSTOMER).roles("CUSTOMER")).with(csrf()))
+                .andExpect(status().isOk());
+
+        // The same slot, the same card, the same day.
+        addToCart(CUSTOMER, washer, start, plus(60)).andExpect(status().isCreated());
+        checkout(CUSTOMER, "pm_card_visa").andExpect(status().isCreated());
+
+        var keys = forClass(String.class);
+        verify(stripe, times(2)).pay(eq("pm_card_visa"), eq(1130), eq("CAD"), keys.capture(), any());
+        assertThat(keys.getAllValues().get(0)).isNotEqualTo(keys.getAllValues().get(1));
+    }
+
+    @Test
+    @DisplayName("CART-17: Retrying the same cart with the same card reuses the key, so Stripe cannot charge twice")
+    void retrySameCartReusesKey() throws Exception {
+        fillCart();
+        checkout(CUSTOMER, DECLINED_CARD).andExpect(status().isPaymentRequired());
+        checkout(CUSTOMER, DECLINED_CARD).andExpect(status().isPaymentRequired());
+
+        var keys = forClass(String.class);
+        verify(stripe, times(2)).pay(eq(DECLINED_CARD), anyInt(), any(), keys.capture(), any());
+        assertThat(keys.getAllValues().get(0)).isEqualTo(keys.getAllValues().get(1));
     }
 }

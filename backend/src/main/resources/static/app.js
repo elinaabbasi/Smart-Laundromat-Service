@@ -43,6 +43,7 @@ function showSignIn(message = '') {
 
 // Empties the dashboard so one person's data is never shown to the next person.
 function clearDashboard() {
+  stopLiveUpdates();
   showMessage('account-name');
   get('reservation-list').replaceChildren();
   get('notification-list').replaceChildren();
@@ -334,6 +335,7 @@ function showDashboard(account, isAdmin) {
   get('admin-payments').hidden = !isAdmin;
   get('admin-customers').hidden = !isAdmin;
 
+  startLiveUpdates(isAdmin);
   if (isAdmin) {
     showAdminDashboard(account);
   } else {
@@ -545,6 +547,12 @@ function showAdminDashboard(account) {
   machines.replaceChildren();
   for (const machine of account.machines) machines.append(adminMachineCard(machine));
 
+  showAdminTables(account);
+}
+
+// The admin tables: reservations, payments and accounts. Live updates redraw only these,
+// not the machine cards, so an admin's unsaved edits on a card are never wiped.
+function showAdminTables(account) {
   // Reservations table.
   const reservations = get('admin-reservation-list');
   reservations.replaceChildren();
@@ -556,6 +564,13 @@ function showAdminDashboard(account) {
     row.querySelector('.customer-email').textContent = reservation.customerEmail;
     row.querySelector('.admin-reservation-status').textContent = formatLabel(reservation.status);
     showReservationTime(row, reservation);
+    // Only a confirmed booking that has not started can be cancelled (the server checks this too).
+    const cancel = row.querySelector('.admin-cancel-reservation');
+    if (reservation.status === 'Confirmed' && new Date(reservation.startsAt) > new Date()) {
+      cancel.hidden = false;
+      cancel.setAttribute('aria-label', `Cancel and refund reservation ${reservation.id}`);
+      cancel.addEventListener('click', () => adminCancelReservation(reservation, cancel));
+    }
     reservations.append(row);
   }
   get('admin-reservations-empty').hidden = account.reservations.length > 0;
@@ -627,6 +642,36 @@ async function setCustomerActive(customer, button) {
     if (dashboard.ok) showAdminCustomers((await dashboard.json()).customers);
   } catch (failure) {
     showMessage('admin-customers-error',
+      failure instanceof TypeError ? 'Could not connect. Please try again.' : failure.message);
+    button.disabled = false;
+  }
+}
+
+// Admin: cancels a customer's booking and refunds its share of the payment.
+async function adminCancelReservation(reservation, button) {
+  if (!window.confirm(`Cancel reservation ${reservation.id} (${reservation.machine}) for ${reservation.customerEmail}? `
+      + 'Any payment for it is refunded and the customer is notified.')) {
+    return;
+  }
+  button.disabled = true;
+  showMessage('admin-reservations-error');
+  showMessage('admin-reservations-success');
+  try {
+    const response = await submitWithCsrf(`/api/admin/reservations/${reservation.id}/cancel`);
+    if (response.status === 401) return;
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Could not cancel the reservation. Please try again.');
+    }
+    const result = await response.json();
+    showMessage('admin-reservations-success', result.refundedCents > 0
+      ? `Reservation ${result.id} cancelled and ${formatCents(result.refundedCents, "CAD")} refunded.`
+      : `Reservation ${result.id} cancelled. It had no payment to refund.`);
+    loadSummary();
+    const dashboard = await apiFetch('/api/admin', { cache: 'no-store' });
+    if (dashboard.ok) showAdminTables(await dashboard.json());
+  } catch (failure) {
+    showMessage('admin-reservations-error',
       failure instanceof TypeError ? 'Could not connect. Please try again.' : failure.message);
     button.disabled = false;
   }
@@ -754,6 +799,8 @@ const defaultReservationPricing = {
 };
 // The machine the customer picked, if any.
 let selectedMachine = null;
+// The machines an AI search showed, or null when the filters decide what is shown.
+let aiMachineIds = null;
 // Prices and limits from the server.
 let reservationPricing;
 
@@ -815,6 +862,7 @@ async function loadMachines() {
   showMessage('ai-error');
   showMessage('ai-summary');
   selectedMachine = null;
+  aiMachineIds = null;
   get('reservation-form-panel').hidden = true;
   get('reservation-form').reset();
   showMessage('reservation-error');
@@ -885,6 +933,8 @@ get('ai-search-form').addEventListener('submit', async (event) => {
     const result = await response.json();
 
     // Showing new results closes any machine that was being reserved.
+    // Live updates keep showing just these machines, with their latest status.
+    aiMachineIds = new Set(result.machines.map((machine) => machine.id));
     selectedMachine = null;
     get('reservation-form-panel').hidden = true;
     get('reservation-form').reset();
@@ -1175,6 +1225,94 @@ async function loadOrders() {
   if (response?.ok) showOrders(await response.json());
 }
 
+
+/* Live updates: the server tells this page when data changes, so nobody has to refresh. */
+
+// The open connection to GET /api/events (Server-Sent Events), and which dashboard is showing.
+let liveUpdates = null;
+let liveRole = null;
+let liveRefreshTimer = null;
+let livePollTimer = null;
+
+// Opens the live connection after sign-in. The browser reconnects by itself if it drops.
+function startLiveUpdates(isAdmin) {
+  stopLiveUpdates();
+  liveRole = isAdmin ? 'admin' : 'customer';
+  liveUpdates = new EventSource('/api/events');
+  // The server says what kind of thing changed; the page then fetches it through the normal API.
+  liveUpdates.addEventListener('machines', scheduleLiveRefresh);
+  liveUpdates.addEventListener('bookings', scheduleLiveRefresh);
+  // "ready" arrives on every (re)connect. Changes may have been missed while disconnected.
+  let connectedBefore = false;
+  liveUpdates.addEventListener('ready', () => {
+    if (connectedBefore) scheduleLiveRefresh();
+    connectedBefore = true;
+  });
+  // Safety net: also check once a minute while the page is visible, in case the connection is down.
+  livePollTimer = setInterval(() => {
+    if (!document.hidden) refreshLiveData();
+  }, 60_000);
+}
+
+// Closes the connection when the user signs out or the session ends.
+function stopLiveUpdates() {
+  liveUpdates?.close();
+  liveUpdates = null;
+  liveRole = null;
+  clearInterval(livePollTimer);
+  clearTimeout(liveRefreshTimer);
+}
+
+// Several changes often arrive together (one per booking in an order), so wait briefly and refresh once.
+function scheduleLiveRefresh() {
+  clearTimeout(liveRefreshTimer);
+  liveRefreshTimer = setTimeout(refreshLiveData, 300);
+}
+
+// Coming back to the tab: check for anything that changed while it was in the background.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && liveRole) refreshLiveData();
+});
+
+// Reloads only the parts of the page that can change, keeping forms the user is filling in.
+async function refreshLiveData() {
+  if (liveRole === 'customer') {
+    await refreshMachines();
+    loadCart();
+  } else if (liveRole === 'admin') {
+    loadSummary();
+    const response = await apiFetch('/api/admin', { cache: 'no-store' }).catch(() => null);
+    if (response?.ok && liveRole === 'admin') showAdminTables(await response.json());
+  }
+}
+
+// Redraws the machine list with the latest statuses, using the same filters (or AI results).
+// Unlike loadMachines, it keeps the reservation form open, unless that machine can no longer be booked.
+async function refreshMachines() {
+  const params = new URLSearchParams();
+  if (!aiMachineIds) {
+    if (get('machine-type').value) params.set('type', get('machine-type').value);
+    if (get('available-only').checked) params.set('availableOnly', 'true');
+  }
+  const response = await apiFetch('/api/machines?' + params.toString(), { cache: 'no-store' }).catch(() => null);
+  if (!response?.ok || liveRole !== 'customer') return;
+  let machines = await response.json();
+  if (aiMachineIds) machines = machines.filter((machine) => aiMachineIds.has(machine.id));
+  showMachines(machines);
+
+  if (selectedMachine) {
+    const latest = machines.find((machine) => machine.id === selectedMachine.id);
+    if (latest?.status === 'AVAILABLE') {
+      selectedMachine = latest;
+    } else {
+      const name = selectedMachine.name;
+      selectedMachine = null;
+      get('reservation-form-panel').hidden = true;
+      get('reservation-form').reset();
+      showMessage('machine-error', `${name} is no longer available, so its booking form was closed.`);
+    }
+  }
+}
 
 // Another tab signed in or out, so reload this tab's account.
 accountChanges?.addEventListener('message', () => {
