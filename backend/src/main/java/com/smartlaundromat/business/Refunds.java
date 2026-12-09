@@ -22,8 +22,10 @@ class Refunds {
     PaidPayment refundIfPaid(long reservationId) {
         PaidPayment paid = reservations.findSuccessfulPayment(reservationId).orElse(null);
         if (paid != null) {
-            // The key stops Stripe from refunding the same payment twice if the request is retried.
-            payments.refund(paid.stripePaymentIntentId(), "refund-" + paid.stripePaymentIntentId());
+            // One Stripe payment can cover several reservations in an order, so refund only this
+            // reservation's share. The key stops Stripe refunding the same share twice on a retry.
+            payments.refund(paid.stripePaymentIntentId(), paid.amountCents(),
+                    "refund-" + paid.stripePaymentIntentId() + "-" + reservationId);
             reservations.markPaymentRefunded(paid.id());
         }
         return paid;

@@ -81,7 +81,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/register", "/api/login").permitAll()
                         // Customer-only pages.
-                        .requestMatchers("/api/reservations", "/api/reservations/**").hasRole("CUSTOMER")
+                        .requestMatchers("/api/reservations", "/api/reservations/**",
+                                "/api/cart", "/api/cart/**", "/api/orders", "/api/orders/**").hasRole("CUSTOMER")
                         .requestMatchers("/api/notifications").hasRole("CUSTOMER")
                         .requestMatchers("/api/ai/**").hasRole("CUSTOMER")
                         // Admin-only pages.

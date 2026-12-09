@@ -215,7 +215,7 @@ class SecurityTest extends ApiTest {
     @Test
     @DisplayName("SEC-09: Administrator cannot create customer reservations")
     void adminCannotCreateCustomerReservation() throws Exception {
-        api.perform(post("/api/reservations")
+        api.perform(post("/api/cart/items")
                         .with(user(ADMIN).roles("ADMIN"))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)

@@ -663,3 +663,67 @@ form .primary {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* Lecture 7: cart, checkout and orders */
+
+.cart-price {
+  margin-left: auto;
+  font-weight: 650;
+}
+
+.reservation-list .cart-unavailable {
+  margin: .4rem 0 0;
+  padding: .3rem .6rem;
+  color: #862c2c;
+}
+
+#checkout-form {
+  display: grid;
+  gap: 1rem;
+  max-width: 40rem;
+  margin-top: 1rem;
+}
+
+#checkout-form .primary {
+  min-height: 3rem;
+}
+
+.cart-totals {
+  display: grid;
+  gap: .4rem;
+  margin: 0;
+  padding-block: .75rem;
+  border-block: 1px solid var(--line);
+}
+
+.cart-totals div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.cart-totals dt {
+  color: var(--muted);
+}
+
+.cart-totals dd {
+  margin: 0;
+}
+
+.cart-totals .cart-total dt,
+.cart-totals .cart-total dd {
+  color: inherit;
+  font-weight: 700;
+}
+
+.order-lines {
+  margin: .4rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--muted);
+}
+
+.reservation-list .order-lines li {
+  display: list-item;
+  padding: .15rem 0;
+  border: 0;
+}

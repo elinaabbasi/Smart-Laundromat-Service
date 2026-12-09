@@ -3,6 +3,7 @@ package com.smartlaundromat;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -48,7 +49,7 @@ class ReservationCancelTest extends ApiTest {
         String body = reserve(email, machine, tomorrow(), tomorrow().plus(1, ChronoUnit.HOURS))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        return ((Number) JsonPath.read(body, "$.id")).longValue();
+        return ((Number) JsonPath.read(body, "$.lines[0].reservationId")).longValue();
     }
 
     private ResultActions cancel(String email, long id) throws Exception {
@@ -76,14 +77,14 @@ class ReservationCancelTest extends ApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("Cancelled"))
                 .andExpect(jsonPath("$.payment.status").value("REFUNDED"))
-                .andExpect(jsonPath("$.payment.amountCents").value(1000));
+                .andExpect(jsonPath("$.payment.amountCents").value(1130));
 
         assertThat(reservationStatus(id)).isEqualTo("Cancelled");
         assertThat(paymentStatus(id)).isEqualTo("REFUNDED");
-        verify(stripe).refund("pi_test_paid", "refund-pi_test_paid");
+        verify(stripe).refund("pi_test_paid", 1130, "refund-pi_test_paid-" + id);
         api.perform(get("/api/notifications").with(user(CUSTOMER).roles("CUSTOMER")))
                 .andExpect(jsonPath("$[0].message", containsString("at your request")))
-                .andExpect(jsonPath("$[0].message", containsString("$10.00 CAD has been refunded")));
+                .andExpect(jsonPath("$[0].message", containsString("$11.30 CAD has been refunded")));
     }
 
     @Test
@@ -104,7 +105,7 @@ class ReservationCancelTest extends ApiTest {
         cancel(OTHER, 999_999_999L).andExpect(status().isNotFound());
 
         assertThat(reservationStatus(id)).isEqualTo("Confirmed");
-        verify(stripe, never()).refund(any(), any());
+        verify(stripe, never()).refund(any(), anyInt(), any());
     }
 
     @Test
@@ -116,7 +117,7 @@ class ReservationCancelTest extends ApiTest {
         cancel(CUSTOMER, id)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.detail").value("Only confirmed reservations can be cancelled. This one is cancelled."));
-        verify(stripe).refund(any(), any());
+        verify(stripe).refund(any(), anyInt(), any());
     }
 
     @Test
@@ -147,7 +148,7 @@ class ReservationCancelTest extends ApiTest {
         try {
             long id = book(CUSTOMER);
             doThrow(new ApplicationException(Reason.PAYMENT_PROVIDER_ERROR, "Stripe is unavailable."))
-                    .when(stripe).refund(any(), any());
+                    .when(stripe).refund(any(), anyInt(), any());
 
             cancel(CUSTOMER, id).andExpect(status().isBadGateway());
 
@@ -171,6 +172,9 @@ class ReservationCancelTest extends ApiTest {
                     (SELECT id FROM reservations WHERE machine_id = :machine)
                 """).param("machine", machine).update();
         database.sql("DELETE FROM reservations WHERE machine_id = :machine").param("machine", machine).update();
+        database.sql("""
+                DELETE FROM orders WHERE customer_id IN (SELECT id FROM customers WHERE email IN (:a, :b))
+                """).param("a", CUSTOMER).param("b", OTHER).update();
         database.sql("""
                 DELETE FROM notifications WHERE customer_id IN
                     (SELECT id FROM customers WHERE email IN (:a, :b))

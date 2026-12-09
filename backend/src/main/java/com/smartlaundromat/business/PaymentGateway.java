@@ -9,8 +9,8 @@ public interface PaymentGateway {
     // Charges the customer. Returns whether it was paid, plus the provider's payment id.
     Result pay(String method, int amountCents, String currency, String idempotencyKey, String customerId);
 
-    // Refunds a payment. The idempotency key stops the same refund happening twice.
-    void refund(String paymentIntentId, String idempotencyKey);
+    // Refunds part or all of a payment. The idempotency key stops the same refund happening twice.
+    void refund(String paymentIntentId, int amountCents, String idempotencyKey);
 
     // The outcome of a charge.
     record Result(boolean paid, String intentId) {}

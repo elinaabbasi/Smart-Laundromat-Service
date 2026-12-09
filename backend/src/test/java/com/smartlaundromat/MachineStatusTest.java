@@ -344,7 +344,7 @@ class MachineStatusTest extends ApiTest {
 
         assertThat(paymentStatus).isEqualTo("SUCCEEDED");
 
-        verify(stripe, never()).refund(any(), any());
+        verify(stripe, never()).refund(any(), anyInt(), any());
 
         api.perform(get("/api/reservations")
                         .with(user(CUSTOMER).roles("CUSTOMER")))

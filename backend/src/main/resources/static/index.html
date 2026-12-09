@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7faff">
   <title>Smart Laundromat</title>
-  <link rel="stylesheet" href="styles.css?v=11">
-  <script type="module" src="app.js?v=16"></script>
+  <link rel="stylesheet" href="styles.css?v=12">
+  <script type="module" src="app.js?v=17"></script>
 </head>
 
 <body>
@@ -260,31 +260,48 @@
               </div>
             </div>
             <p class="reservation-total">
-              <span>Total price <span id="reservation-summary" class="reservation-summary"></span></span>
+              <span>Price before HST <span id="reservation-summary" class="reservation-summary"></span></span>
               <strong id="reservation-total" aria-live="polite">—</strong>
             </p>
-            <fieldset class="test-card">
-              <legend>Payment Details</legend>
-              <div class="reservation-fields">
-                <input id="test-cardholder" type="text" placeholder="Cardholder Name" aria-label="Cardholder name"
-                  required>
-                <input id="test-card-number" type="text" placeholder="Card Number" aria-label="Card number" required>
-                <input id="test-card-cvv" type="text" placeholder="CVV" aria-label="CVV" required>
-                <input id="test-card-expiry" type="text" placeholder="Expiry Date (MM/YY)" aria-label="Expiry date"
-                  required>
-              </div>
-            </fieldset>
-            <label class="payment-test-decline">
-              <input id="test-payment-decline" type="checkbox">
-              Simulate a declined payment
-            </label>
-            <button id="reserve-button" type="submit" class="primary">Confirm Reservation</button>
+            <button id="reserve-button" type="submit" class="primary">Add to cart</button>
           </form>
 
           <p id="reservation-error" class="error" role="alert" hidden></p>
 
           <p id="reservation-success" class="notice" role="status" hidden></p>
         </section>
+      </section>
+
+      <!-- Lecture 7: shopping cart and checkout. -->
+      <section id="customer-cart" aria-labelledby="cart-title" hidden>
+        <h2 id="cart-title">Cart</h2>
+        <p id="cart-empty" class="empty">Your cart is empty. Select a machine above and add a time slot.</p>
+        <ul id="cart-list" class="reservation-list"></ul>
+        <form id="checkout-form" autocomplete="off" hidden>
+          <dl class="cart-totals">
+            <div><dt>Subtotal</dt><dd id="cart-subtotal"></dd></div>
+            <div><dt>HST (13%)</dt><dd id="cart-tax"></dd></div>
+            <div class="cart-total"><dt>Total</dt><dd id="cart-total" aria-live="polite"></dd></div>
+          </dl>
+          <fieldset class="test-card">
+            <legend>Payment Details</legend>
+            <div class="reservation-fields">
+              <input id="test-cardholder" type="text" placeholder="Cardholder Name" aria-label="Cardholder name"
+                required>
+              <input id="test-card-number" type="text" placeholder="Card Number" aria-label="Card number" required>
+              <input id="test-card-cvv" type="text" placeholder="CVV" aria-label="CVV" required>
+              <input id="test-card-expiry" type="text" placeholder="Expiry Date (MM/YY)" aria-label="Expiry date"
+                required>
+            </div>
+          </fieldset>
+          <label class="payment-test-decline">
+            <input id="test-payment-decline" type="checkbox">
+            Simulate a declined payment
+          </label>
+          <button id="checkout-button" type="submit" class="primary">Check out</button>
+        </form>
+        <p id="cart-error" class="error" role="alert" hidden></p>
+        <p id="cart-success" class="notice" role="status" hidden></p>
       </section>
 
       <!-- UC6: notifications -->
@@ -302,6 +319,13 @@
         <h2>My Reservations</h2>
         <p id="empty-reservations" class="empty">You don’t have any reservations yet.</p>
         <ul id="reservation-list" class="reservation-list"></ul>
+      </section>
+
+      <!-- Lecture 7: the customer's orders, each with the prices and tax it was charged. -->
+      <section id="customer-orders" hidden>
+        <h2>My Orders</h2>
+        <p id="empty-orders" class="empty">You don’t have any orders yet.</p>
+        <ul id="order-list" class="reservation-list"></ul>
       </section>
     </main>
   </div>
@@ -354,6 +378,18 @@
       <td class="reservation-time"><time class="start-time"></time> – <time class="end-time"></time></td>
       <td class="admin-reservation-status"></td>
     </tr>
+  </template>
+
+  <template id="cart-item-template">
+    <li>
+      <div>
+        <h3></h3>
+        <p class="reservation-time"><time class="start-time"></time> – <time class="end-time"></time></p>
+        <p class="cart-unavailable error" hidden>No longer available. Remove it to check out.</p>
+      </div>
+      <span class="cart-price"></span>
+      <button type="button" class="secondary remove-cart-item">Remove</button>
+    </li>
   </template>
 
   <template id="reservation-template">

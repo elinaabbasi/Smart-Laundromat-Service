@@ -55,6 +55,14 @@ public class AccountRepository {
                 .optional();
     }
 
+    // The account id for an email, without locking it.
+    public long getId(String email) {
+        return database.sql("SELECT id FROM customers WHERE email = :email")
+                .param("email", email)
+                .query(Long.class)
+                .single();
+    }
+
     // The customer's display name.
     public String getName(String email) {
         return database.sql("SELECT name FROM customers WHERE email = :email")

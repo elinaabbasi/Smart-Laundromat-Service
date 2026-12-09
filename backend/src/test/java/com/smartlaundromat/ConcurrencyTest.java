@@ -420,6 +420,14 @@ class ConcurrencyTest extends ApiTest {
                     .update();
 
             database.sql("""
+                    DELETE FROM orders
+                    WHERE customer_id = :id
+                    """)
+                    .param("id", customerId)
+                    .update();
+
+            // The customer's cart is deleted with the customer (ON DELETE CASCADE).
+            database.sql("""
                     DELETE FROM customers
                     WHERE id = :id
                     """)

@@ -48,6 +48,11 @@ function clearDashboard() {
   get('notification-list').replaceChildren();
   get('ai-query').value = '';
   get('reservation-form').reset();
+  get('cart-list').replaceChildren();
+  get('order-list').replaceChildren();
+  get('checkout-form').reset();
+  showMessage('cart-error');
+  showMessage('cart-success');
   get('admin-machine-list').replaceChildren();
   get('admin-reservation-list').replaceChildren();
   get('admin-payment-list').replaceChildren();
@@ -135,11 +140,12 @@ function showReservations(customer) {
 
     showReservationTime(row, reservation);
     const summary = row.querySelector('.payment-summary');
+    const order = reservation.orderNumber ? `Order ${reservation.orderNumber} · ` : '';
     if (reservation.payment?.status === 'SUCCEEDED') {
-      summary.textContent = 'Payment completed · ' + formatPaymentAmount(reservation.payment);
+      summary.textContent = order + 'Paid ' + formatPaymentAmount(reservation.payment) + ' incl. HST';
       summary.hidden = false;
     } else if (reservation.payment?.status === 'REFUNDED') {
-      summary.textContent = 'Refunded · ' + formatPaymentAmount(reservation.payment);
+      summary.textContent = order + 'Refunded ' + formatPaymentAmount(reservation.payment);
       summary.hidden = false;
     }
 
@@ -171,6 +177,7 @@ async function cancelReservation(reservation, button, error) {
       throw new Error(problem?.detail ?? 'Could not cancel the reservation. Please try again.');
     }
     await reloadReservations();
+    loadOrders();
     loadNotifications();
   } catch (failure) {
     setMessage(error, failure instanceof TypeError ? 'Could not connect. Please try again.' : failure.message);
@@ -229,6 +236,8 @@ function showDashboard(account, isAdmin) {
   get('customer-reservations').hidden = isAdmin;
   get('customer-machines').hidden = isAdmin;
   get('customer-notifications').hidden = isAdmin;
+  get('customer-cart').hidden = isAdmin;
+  get('customer-orders').hidden = isAdmin;
   get('admin-summary').hidden = !isAdmin;
   get('admin-machines').hidden = !isAdmin;
   get('admin-reservations').hidden = !isAdmin;
@@ -241,6 +250,8 @@ function showDashboard(account, isAdmin) {
     reservationPricing = account.pricing ?? defaultReservationPricing;
     showReservations(account);
     loadMachines();
+    loadCart();
+    loadOrders();
     loadNotifications();
   }
   showMessage('sign-out-error');
@@ -648,7 +659,8 @@ const defaultReservationPricing = {
   currency: 'CAD',
   blockMinutes: 30,
   blockRatesCents: { WASHER: 500, DRYER: 300 },
-  maxBlocks: 8
+  maxBlocks: 8,
+  taxRate: 0.13
 };
 // The machine the customer picked, if any.
 let selectedMachine = null;
@@ -889,7 +901,8 @@ reservationStart.addEventListener('input', updateReservationSummary);
 reservationStartOccurrence.addEventListener('change', updateReservationSummary);
 get('reservation-duration').addEventListener('change', updateReservationSummary);
 
-// Reserve button: checks the form, then sends the booking and payment to the server.
+// Add to cart button: checks the form, then adds the slot to the customer's cart on the server.
+// Nothing is paid yet: payment happens once for the whole cart at checkout.
 reservationForm.addEventListener('submit', async (event) => {
   event.preventDefault();
 
@@ -920,78 +933,182 @@ reservationForm.addEventListener('submit', async (event) => {
     return;
   }
 
+  // Only the machine and times are sent. The server works out the price.
+  const item = {
+    machineId: selectedMachine.id,
+    startsAt: start.toISOString(),
+    endsAt: reservationEndTime(start, blocks).toISOString()
+  };
+
+  button.disabled = true;
+  try {
+    const response = await submitWithCsrf('/api/cart/items', JSON.stringify(item), 'application/json');
+    if (response.status === 401) return;
+    if (!response.ok) {
+      // The server explains the problem, for example the slot is already booked.
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Could not add this to your cart.');
+    }
+    showCart(await response.json());
+    showMessage('reservation-success', `${selectedMachine.name} added to your cart. Check out below when you are ready.`);
+  } catch (error) {
+    showMessage('reservation-error',
+      error instanceof TypeError ? 'Could not connect. Please try again.' : error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+/* Lecture 7: shopping cart, checkout and orders. */
+
+// A money amount like $11.30, from cents.
+function formatCents(cents, currency) {
+  return formatPaymentAmount({ amountCents: cents, currency });
+}
+
+// Loads the customer's cart from the server.
+async function loadCart() {
+  showMessage('cart-error');
+  try {
+    const response = await apiFetch('/api/cart', { cache: 'no-store' });
+    if (response.status === 401) return;
+    if (!response.ok) throw new Error();
+    showCart(await response.json());
+  } catch {
+    showMessage('cart-error', 'Could not load your cart. Please refresh the page.');
+  }
+}
+
+// Draws the cart. Prices, HST and the total all come from the server.
+function showCart(cart) {
+  const list = get('cart-list');
+  const template = get('cart-item-template');
+  list.replaceChildren();
+  for (const item of cart.items) {
+    const row = template.content.cloneNode(true);
+    row.querySelector('h3').textContent = item.machine;
+    showReservationTime(row, item);
+    row.querySelector('.cart-price').textContent = formatCents(item.priceCents, cart.currency);
+    row.querySelector('.cart-unavailable').hidden = item.available;
+    const remove = row.querySelector('.remove-cart-item');
+    remove.setAttribute('aria-label', `Remove ${item.machine} from cart`);
+    remove.addEventListener('click', () => removeCartItem(item.id, remove));
+    list.append(row);
+  }
+  const hasItems = cart.items.length > 0;
+  get('cart-empty').hidden = hasItems;
+  get('checkout-form').hidden = !hasItems;
+  get('cart-title').textContent = hasItems ? `Cart (${cart.items.length})` : 'Cart';
+  get('cart-subtotal').textContent = formatCents(cart.subtotalCents, cart.currency);
+  get('cart-tax').textContent = formatCents(cart.taxCents, cart.currency);
+  get('cart-total').textContent = formatCents(cart.totalCents, cart.currency);
+}
+
+// Removes one item from the cart.
+async function removeCartItem(itemId, button) {
+  button.disabled = true;
+  showMessage('cart-error');
+  showMessage('cart-success');
+  try {
+    const response = await submitWithCsrf(`/api/cart/items/${itemId}`, undefined, undefined, 'DELETE');
+    if (response.status === 401) return;
+    if (!response.ok) throw new Error();
+    showCart(await response.json());
+  } catch {
+    showMessage('cart-error', 'Could not remove the item. Please try again.');
+    button.disabled = false;
+  }
+}
+
+// Check out button: one payment for everything in the cart.
+get('checkout-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = get('checkout-button');
+  if (button.disabled) return;
+  showMessage('cart-error');
+  showMessage('cart-success');
+
   // The four test card fields must be filled in, but their values are never sent.
-  const dummyFields = get('reservation-form').querySelectorAll('.test-card input');
+  const dummyFields = get('checkout-form').querySelectorAll('.test-card input');
   const blankField = Array.from(dummyFields).find((field) => !field.value.trim());
   if (blankField) {
-    showMessage('reservation-error', 'Complete all four payment fields.');
+    showMessage('cart-error', 'Complete all four payment fields.');
     blankField.focus();
     return;
   }
 
   // The text fields stay in the browser. Only a fixed test method goes to the server.
-  const reservation = {
-    machineId: selectedMachine.id,
-    startsAt: start.toISOString(),
-    endsAt: reservationEndTime(start, blocks).toISOString(),
+  const payment = {
     testPaymentMethod: get('test-payment-decline').checked ? 'pm_card_visa_chargeDeclined' : 'pm_card_visa'
   };
 
   button.disabled = true;
   try {
-    const response = await submitWithCsrf(
-      '/api/reservations',
-      JSON.stringify(reservation),
-      'application/json'
-    );
-
-    // Turn each error status into a clear message for the customer.
-    if (response.status === 402) {
-      throw new Error('Payment declined. Please try again.');
-    }
-
-    if (response.status === 503) {
-      throw new Error('Stripe test payments are unavailable. Check the server’s test key.');
-    }
-
-    if (response.status === 502) {
-      throw new Error('Stripe did not confirm the test payment. Please try again.');
-    }
-
-    if (response.status === 404 || response.status === 409) {
-      throw new Error('This machine is unavailable or already reserved for the selected time.');
-    }
-
-    if (response.status === 400) {
-      throw new Error('Please check your reservation details.');
-    }
-
+    const response = await submitWithCsrf('/api/cart/checkout', JSON.stringify(payment), 'application/json');
+    if (response.status === 401) return;
+    if (response.status === 402) throw new Error('Payment declined. Your cart is saved, so you can try again.');
+    if (response.status === 503) throw new Error('Stripe test payments are unavailable. Check the server’s test key.');
+    if (response.status === 502) throw new Error('Stripe did not confirm the test payment. Please try again.');
     if (!response.ok) {
-      throw new Error('Could not create reservation.');
+      // For example, a machine in the cart is no longer available. The server names it.
+      const problem = await response.json().catch(() => null);
+      await loadCart();
+      throw new Error(problem?.detail ?? 'Could not complete checkout.');
     }
 
-    showMessage(
-      'reservation-success',
-      'Payment accepted. Your reservation is confirmed.'
-    );
-
-    get('reservation-form').reset();
-    if (selectedMachine) prepareReservationSchedule();
-
-    // Reload the reservations and notifications so the new booking shows up.
+    const order = await response.json();
+    get('checkout-form').reset();
+    showMessage('cart-success',
+      `Payment accepted. Order ${order.orderNumber} is confirmed: ${formatCents(order.totalCents, order.currency)}.`);
+    // Reload everything the order changed.
+    await loadCart();
     await reloadReservations();
-
+    loadOrders();
     loadNotifications();
-
   } catch (error) {
-    showMessage(
-      'reservation-error',
-      error.message || 'Could not create reservation.'
-    );
+    showMessage('cart-error', error instanceof TypeError ? 'Could not connect. Please try again.' : error.message);
   } finally {
     button.disabled = false;
   }
 });
+
+// Loads the customer's paid orders.
+async function loadOrders() {
+  const response = await apiFetch('/api/orders', { cache: 'no-store' }).catch(() => null);
+  if (response?.ok) showOrders(await response.json());
+}
+
+// Draws the orders: number, date, totals with HST, and each booking in the order.
+function showOrders(orders) {
+  const list = get('order-list');
+  list.replaceChildren();
+  for (const order of orders) {
+    const row = document.createElement('li');
+    const details = document.createElement('div');
+    const title = document.createElement('h3');
+    title.textContent = 'Order ' + order.orderNumber;
+    const date = document.createElement('p');
+    date.textContent = new Date(order.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const totals = document.createElement('p');
+    totals.textContent = `Subtotal ${formatCents(order.subtotalCents, order.currency)} · `
+      + `HST ${formatCents(order.taxCents, order.currency)} · `
+      + `Total ${formatCents(order.totalCents, order.currency)}`;
+    const lines = document.createElement('ul');
+    lines.className = 'order-lines';
+    for (const line of order.lines) {
+      const item = document.createElement('li');
+      const start = new Date(line.startsAt);
+      item.textContent = `${line.machine}, ${start.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+        + ` · ${formatCents(line.priceCents + line.taxCents, order.currency)}`
+        + (line.paymentStatus === 'REFUNDED' ? ' · Refunded' : line.status === 'Cancelled' ? ' · Cancelled' : '');
+      lines.append(item);
+    }
+    details.append(title, date, totals, lines);
+    row.append(details);
+    list.append(row);
+  }
+  get('empty-orders').hidden = orders.length > 0;
+}
 
 // Another tab signed in or out, so reload this tab's account.
 accountChanges?.addEventListener('message', () => {

@@ -207,3 +207,49 @@ CREATE INDEX IF NOT EXISTS login_failures_failed_at ON login_failures (failed_at
 -- Account status. An admin can disable a customer account: it can no longer sign in, and any
 -- session it already has ends on its next request (see SessionAccountCheck).
 ALTER TABLE customers ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
+
+-- Lecture 7: shopping cart. Each customer has one cart, saved in the database so it survives
+-- signing out and works on every device. A cart item is one machine for one time slot.
+-- The cart holds no prices: they are worked out again from the current rates every time.
+CREATE TABLE IF NOT EXISTS carts (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    customer_id BIGINT NOT NULL UNIQUE REFERENCES customers(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS cart_items (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    cart_id BIGINT NOT NULL REFERENCES carts(id) ON DELETE CASCADE,
+    machine_id BIGINT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+    starts_at TIMESTAMPTZ NOT NULL,
+    ends_at TIMESTAMPTZ NOT NULL CHECK (ends_at > starts_at),
+    added_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    -- The same slot cannot be in the cart twice.
+    UNIQUE (cart_id, machine_id, starts_at)
+);
+
+-- Lecture 7: orders. Checkout turns the cart into one order with one payment.
+-- The order keeps the prices it was charged, even if the rates change later.
+-- Status: PENDING_PAYMENT -> PAID or PAYMENT_FAILED (see Order.Status).
+CREATE TABLE IF NOT EXISTS orders (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    customer_id BIGINT NOT NULL REFERENCES customers(id),
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING_PAYMENT'
+        CHECK (status IN ('PENDING_PAYMENT', 'PAID', 'PAYMENT_FAILED')),
+    subtotal_cents INTEGER NOT NULL CHECK (subtotal_cents > 0),
+    tax_cents INTEGER NOT NULL CHECK (tax_cents >= 0),
+    total_cents INTEGER NOT NULL,
+    currency VARCHAR(3) NOT NULL,
+    stripe_payment_intent_id TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (total_cents = subtotal_cents + tax_cents)
+);
+CREATE INDEX IF NOT EXISTS orders_customer_created ON orders (customer_id, created_at DESC);
+
+-- Each reservation made at checkout is one line of its order, with the price and tax it was
+-- charged. Reservations made before orders existed have no order.
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS order_id BIGINT REFERENCES orders(id);
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS price_cents INTEGER;
+ALTER TABLE reservations ADD COLUMN IF NOT EXISTS tax_cents INTEGER;
+CREATE INDEX IF NOT EXISTS reservations_order ON reservations (order_id);

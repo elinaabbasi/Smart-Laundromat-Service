@@ -112,11 +112,12 @@ class StripePayments implements PaymentGateway {
         }
     }
 
-    // Refunds a payment.
+    // Refunds part of a payment: one reservation's share of its order.
     @Override
-    public void refund(String paymentIntentId, String idempotencyKey) {
+    public void refund(String paymentIntentId, int amountCents, String idempotencyKey) {
         var fields = new LinkedMultiValueMap<String, String>();
         fields.add("payment_intent", paymentIntentId);
+        fields.add("amount", Integer.toString(amountCents));
 
         try {
             postForm("/v1/refunds", idempotencyKey, fields).retrieve().toBodilessEntity();

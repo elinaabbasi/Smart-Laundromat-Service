@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import com.smartlaundromat.model.Order;
 import com.smartlaundromat.model.Reservation;
 import com.smartlaundromat.model.Reservation.Payment;
 import com.smartlaundromat.model.Reservation.PaymentStatus;
@@ -28,7 +29,7 @@ public class ReservationRepository {
     // A reservation with no payment gets the unpaid placeholder.
     public List<Reservation> findForCustomer(String email, Payment unpaidPayment) {
         return database.sql("""
-                SELECT r.id, r.machine, r.starts_at, r.ends_at, r.status,
+                SELECT r.id, r.machine, r.starts_at, r.ends_at, r.status, r.order_id,
                        p.amount_cents, p.currency, p.status AS payment_status
                 FROM reservations r
                 JOIN customers c ON r.customer_id = c.id
@@ -55,22 +56,24 @@ public class ReservationRepository {
                             row.getObject("starts_at", OffsetDateTime.class),
                             row.getObject("ends_at", OffsetDateTime.class),
                             row.getString("status"),
-                            payment);
+                            payment,
+                            row.getObject("order_id") == null ? null : Order.number(row.getLong("order_id")));
                 })
                 .list();
     }
 
-    // Tries to book the time slot. The database's no-overlap rule stops two bookings for
-    // the same machine and time, in which case this returns empty.
+    // Tries to book the time slot as one line of an order, keeping the price and tax charged.
+    // The database's no-overlap rule stops two bookings for the same machine and time,
+    // in which case this returns empty.
     // The new row starts as Confirmed. The payment comes after it.
     // ON CONFLICT DO NOTHING means a clash returns no row instead of an error.
     public Optional<ReservedSlot> claimSlot(long customerId, long machineId, String machineName,
-            OffsetDateTime startsAt, OffsetDateTime endsAt) {
+            OffsetDateTime startsAt, OffsetDateTime endsAt, long orderId, int priceCents, int taxCents) {
         return database.sql("""
                 INSERT INTO reservations
-                    (customer_id, machine, machine_id, starts_at, ends_at, status)
+                    (customer_id, machine, machine_id, starts_at, ends_at, status, order_id, price_cents, tax_cents)
                 VALUES
-                    (:customerId, :machine, :machineId, :startsAt, :endsAt, 'Confirmed')
+                    (:customerId, :machine, :machineId, :startsAt, :endsAt, 'Confirmed', :orderId, :price, :tax)
                 ON CONFLICT ON CONSTRAINT reservations_no_overlap DO NOTHING
                 RETURNING id, machine, starts_at, ends_at, status
                 """)
@@ -79,11 +82,29 @@ public class ReservationRepository {
                 .param("machineId", machineId)
                 .param("startsAt", startsAt)
                 .param("endsAt", endsAt)
+                .param("orderId", orderId)
+                .param("price", priceCents)
+                .param("tax", taxCents)
                 .query(ReservedSlot.class)
                 .optional();
     }
 
-    // Saves a payment attempt for a reservation.
+    // True if a confirmed reservation already holds any part of this slot on the machine.
+    public boolean isBooked(long machineId, OffsetDateTime startsAt, OffsetDateTime endsAt) {
+        return database.sql("""
+                SELECT EXISTS (SELECT 1 FROM reservations
+                               WHERE machine_id = :machineId AND status = 'Confirmed'
+                                 AND tstzrange(starts_at, ends_at, '[)') && tstzrange(:startsAt, :endsAt, '[)'))
+                """)
+                .param("machineId", machineId)
+                .param("startsAt", startsAt)
+                .param("endsAt", endsAt)
+                .query(Boolean.class)
+                .single();
+    }
+
+    // Saves a payment attempt for a reservation. With orders, this is the reservation's share
+    // (price plus tax) of the order's single Stripe payment, so one line can be refunded alone.
     public void recordPayment(long reservationId, Payment payment, String stripeIntentId) {
         database.sql("""
                 INSERT INTO reservation_payments

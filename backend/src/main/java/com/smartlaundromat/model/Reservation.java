@@ -1,21 +1,22 @@
 package com.smartlaundromat.model;
 
-import java.time.Instant;
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
 // A reservation as shown to a customer.
+// orderNumber is the order it was bought in, or null for reservations made before orders existed.
 public record Reservation(long id, String machine, OffsetDateTime startsAt, OffsetDateTime endsAt,
-                          String status, Payment payment) {
-    // What the customer sends to book a machine.
-    public record Request(Long machineId, Instant startsAt, Instant endsAt, String testPaymentMethod) {}
+                          String status, Payment payment, String orderNumber) {
 
     // The reservations page: the customer's name, their reservations and the pricing rules.
     public record Page(String name, List<Reservation> reservations, Pricing pricing) {}
 
-    // Block length in minutes, price per block in cents by machine type, and the most blocks allowed.
-    public record Pricing(String currency, int blockMinutes, Map<String, Integer> blockRatesCents, int maxBlocks) {}
+    // Block length in minutes, price per block in cents by machine type, the most blocks allowed,
+    // and the sales tax rate (0.13 = 13% HST) added at checkout.
+    public record Pricing(String currency, int blockMinutes, Map<String, Integer> blockRatesCents, int maxBlocks,
+                          BigDecimal taxRate) {}
 
     // The states a reservation can be in, and the only moves allowed between them.
     // Confirmed -> Payment Failed: the card was declined while booking.

@@ -104,17 +104,38 @@ abstract class ApiTest {
         return Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
     }
 
-    // Books a machine as this customer, paying with the given Stripe test card.
-    ResultActions reserve(String email, long machineId, Instant startsAt, Instant endsAt, String card)
-            throws Exception {
+    // Adds a machine and time slot to this customer's cart.
+    ResultActions addToCart(String email, long machineId, Instant startsAt, Instant endsAt) throws Exception {
         String body = """
-                {"machineId": %d, "startsAt": "%s", "endsAt": "%s", "testPaymentMethod": "%s"}
-                """.formatted(machineId, startsAt, endsAt, card);
-        return api.perform(post("/api/reservations")
+                {"machineId": %d, "startsAt": "%s", "endsAt": "%s"}
+                """.formatted(machineId, startsAt, endsAt);
+        return api.perform(post("/api/cart/items")
                 .with(user(email).roles("CUSTOMER"))
                 .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body));
+    }
+
+    // Checks out this customer's cart, paying with the given Stripe test card.
+    ResultActions checkout(String email, String card) throws Exception {
+        return api.perform(post("/api/cart/checkout")
+                .with(user(email).roles("CUSTOMER"))
+                .with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"testPaymentMethod": "%s"}
+                        """.formatted(card)));
+    }
+
+    // Books one machine the way a customer does: add it to the cart, then check out.
+    // If adding fails, that answer is returned and checkout is not tried.
+    ResultActions reserve(String email, long machineId, Instant startsAt, Instant endsAt, String card)
+            throws Exception {
+        ResultActions added = addToCart(email, machineId, startsAt, endsAt);
+        if (added.andReturn().getResponse().getStatus() >= 400) {
+            return added;
+        }
+        return checkout(email, card);
     }
 
     // The same, with the test card that is approved.
