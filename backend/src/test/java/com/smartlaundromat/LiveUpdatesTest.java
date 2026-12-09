@@ -72,7 +72,7 @@ class LiveUpdatesTest extends ApiTest {
                                     """.formatted(name)))
                     .andExpect(status().isCreated());
 
-            assertThat(stream.getContentAsString()).contains("event:machines");
+            assertThat(waitFor(stream, "event:machines")).contains("event:machines");
         } finally {
             database.sql("DELETE FROM machines WHERE name = :name").param("name", name).update();
         }
@@ -87,7 +87,7 @@ class LiveUpdatesTest extends ApiTest {
         try {
             events.publishEvent(new ReservationConfirmed(customerId, 1, "Any machine"));
 
-            assertThat(stream.getContentAsString()).contains("event:bookings");
+            assertThat(waitFor(stream, "event:bookings")).contains("event:bookings");
         } finally {
             database.sql("DELETE FROM notifications WHERE customer_id = :id").param("id", customerId).update();
             database.sql("DELETE FROM customers WHERE id = :id").param("id", customerId).update();
@@ -104,7 +104,8 @@ class LiveUpdatesTest extends ApiTest {
             transaction.setRollbackOnly();
         });
 
-        assertThat(stream.getContentAsString()).doesNotContain("event:machines");
+        // Give a wrongly sent message time to arrive before checking it did not.
+        assertThat(waitFor(stream, "event:machines", 1500)).doesNotContain("event:machines");
     }
 
     @Test
@@ -113,10 +114,44 @@ class LiveUpdatesTest extends ApiTest {
         MockHttpServletResponse stream = connect("live.customer@example.com", "CUSTOMER");
         events.publishEvent(new MachinesChanged(42));
 
-        for (String line : stream.getContentAsString().split("\n")) {
+        for (String line : waitFor(stream, "event:machines").split("\n")) {
             if (line.startsWith("data:")) {
                 assertThat(line).isEqualTo("data:");
             }
         }
+    }
+
+    // Messages travel through PostgreSQL (LISTEN/NOTIFY), so they arrive a moment later.
+    private static String waitFor(MockHttpServletResponse stream, String text) throws Exception {
+        return waitFor(stream, text, 5000);
+    }
+
+    private static String waitFor(MockHttpServletResponse stream, String text, long millis) throws Exception {
+        long deadline = System.currentTimeMillis() + millis;
+        while (!stream.getContentAsString().contains(text) && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50);
+        }
+        return stream.getContentAsString();
+    }
+
+    @Test
+    @DisplayName("LIVE-07: A change made on another app instance reaches pages on this one (PostgreSQL NOTIFY)")
+    void otherInstanceChangeIsPushed() throws Exception {
+        MockHttpServletResponse stream = connect("live.customer@example.com", "CUSTOMER");
+
+        // This is what another instance sends after it changes a machine.
+        database.sql("SELECT pg_notify('live_updates', 'machines')").query(String.class).single();
+
+        assertThat(waitFor(stream, "event:machines")).contains("event:machines");
+    }
+
+    @Test
+    @DisplayName("LIVE-08: Anything but a plain change word on the channel is ignored")
+    void unknownMessagesIgnored() throws Exception {
+        MockHttpServletResponse stream = connect("live.customer@example.com", "CUSTOMER");
+
+        database.sql("SELECT pg_notify('live_updates', 'machines\ndata: <script>')").query(String.class).single();
+
+        assertThat(waitFor(stream, "script", 1500)).doesNotContain("script").doesNotContain("event:machines");
     }
 }

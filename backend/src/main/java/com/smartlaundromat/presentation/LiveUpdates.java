@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit;
 import com.smartlaundromat.business.MachinesChanged;
 import com.smartlaundromat.business.ReservationCancelled;
 import com.smartlaundromat.business.ReservationConfirmed;
+import com.smartlaundromat.dataaccess.ChangeChannel;
 
 import jakarta.annotation.PreDestroy;
 
@@ -34,9 +35,10 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 // show anyone something they are not allowed to see.
 //
 // Messages are sent only after the database transaction commits, so a page never fetches data
-// that is then rolled back. Connections are kept in this app instance's memory, so with several
-// instances a page only hears changes made on its own instance; the page also checks again every
-// minute and whenever it comes back into view, which covers that case.
+// that is then rolled back. Connections are kept in each app instance's memory, so a message is
+// passed through PostgreSQL (ChangeChannel, LISTEN/NOTIFY) to every instance, and each one tells
+// its own pages. The page also checks again every minute and whenever it comes back into view,
+// in case a message is missed.
 @RestController
 public class LiveUpdates {
     private static final Logger log = LoggerFactory.getLogger(LiveUpdates.class);
@@ -54,7 +56,12 @@ public class LiveUpdates {
         return thread;
     });
 
-    public LiveUpdates() {
+    private final ChangeChannel channel;
+
+    public LiveUpdates(ChangeChannel channel) {
+        this.channel = channel;
+        // Every instance hears every change (its own too) and passes it to its own pages.
+        channel.subscribe(this::broadcast);
         heartbeat.scheduleAtFixedRate(this::sendHeartbeat, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS);
     }
 
@@ -77,19 +84,19 @@ public class LiveUpdates {
     // An admin changed a machine: pages reload the machine list.
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onMachinesChanged(MachinesChanged event) {
-        broadcast("machines");
+        channel.announce("machines");
     }
 
     // A booking was made: pages reload what depends on bookings (cart availability, admin tables).
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onReservationConfirmed(ReservationConfirmed event) {
-        broadcast("bookings");
+        channel.announce("bookings");
     }
 
     // A booking was cancelled: the slot is free again.
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onReservationCancelled(ReservationCancelled event) {
-        broadcast("bookings");
+        channel.announce("bookings");
     }
 
     // How many pages are connected right now.
@@ -97,7 +104,7 @@ public class LiveUpdates {
         return connections.size();
     }
 
-    // Sends one message to every open page.
+    // Sends one message to every page open on this instance.
     void broadcast(String change) {
         for (SseEmitter connection : connections) {
             send(connection, SseEmitter.event().name(change).data(""));
