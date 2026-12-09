@@ -76,6 +76,8 @@ Admins see every account in the **Accounts** table on the admin dashboard and ca
 These topics came up in the course but were left out on purpose:
 
 - **Password reset, email verification and multi-factor sign-in:** each one needs a real email or SMS service to send codes or links. Faking them would look secure without being secure, so they are future work. Account status (above) and sign-in rate limiting cover the risks we can handle without that service.
+- **Plain JavaScript instead of React:** the page is small (one HTML file, one script), so React would add a build step and a framework without much gain. It still follows the ideas from the React lectures: the page keeps its own state, redraws parts of the page from that state, reacts to events, and talks to the server only through the REST API with `fetch`. Page text is always set with `textContent`, so data from the server can never run as script.
+- **No circuit breaker, metrics dashboard or caching:** these matter for a large system with heavy traffic. At our size, the simpler versions are enough: every Stripe and Gemini call has a timeout, a failed Stripe call rolls the whole transaction back and answers 502, Gemini falls back to backup models, `/actuator/health` reports when the database is down, and every log line carries a request id. Machine lists are one small query, so caching them would add the risk of showing stale availability without a real speed-up.
 - **Registration says when an email is taken (409):** hiding this properly means sending a "check your email" message to every new sign-up, which again needs email. Sign-in itself never reveals whether an account exists, and rate limiting slows down anyone trying many emails.
 
 ## Cart, checkout and orders
