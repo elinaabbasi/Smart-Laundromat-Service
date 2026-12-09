@@ -10,6 +10,8 @@ import com.smartlaundromat.dataaccess.AdminRepository;
 import com.smartlaundromat.dataaccess.MachineRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository;
 import com.smartlaundromat.dataaccess.ReservationRepository.CancelledReservation;
+import com.smartlaundromat.dataaccess.ReservationRepository.LockedReservation;
+import com.smartlaundromat.model.Reservation.Status;
 import com.smartlaundromat.dataaccess.ReservationRepository.PaidPayment;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -112,6 +114,37 @@ public class AdminService {
         events.publishEvent(new MachinesChanged(id));
         return machine;
     }
+
+    // Cancels one customer's upcoming reservation for them (for example, the customer phoned in),
+    // refunds its share of the payment through Stripe and notifies the customer. Same rules as a
+    // customer cancelling: only a confirmed reservation that has not started. One transaction:
+    // if Stripe cannot refund, nothing changes.
+    @Transactional
+    public AdminReservationResult cancelReservation(long reservationId) {
+        LockedReservation reservation = reservations.lockById(reservationId)
+                .orElseThrow(() -> new ApplicationException(Reason.NOT_FOUND, "Reservation not found."));
+        Status current = Status.fromLabel(reservation.status());
+        if (!current.canMoveTo(Status.CANCELLED)) {
+            throw new ApplicationException(Reason.CONFLICT,
+                    "Only confirmed reservations can be cancelled. This one is " + current.label().toLowerCase() + ".");
+        }
+        if (!reservation.startsAt().toInstant().isAfter(java.time.Instant.now())) {
+            throw new ApplicationException(Reason.CONFLICT,
+                    "This reservation has already started, so it cannot be cancelled.");
+        }
+
+        reservations.changeStatus(reservation.id(), current, Status.CANCELLED);
+        PaidPayment paid = refunds.refundIfPaid(reservation.id());
+        int refundedCents = paid == null ? 0 : paid.amountCents();
+        log.info("Reservation {} cancelled by an admin, {} cents refunded", reservation.id(), refundedCents);
+        events.publishEvent(new ReservationCancelled(reservation.customerId(), reservation.id(),
+                reservation.machine(), refundedCents, paid == null ? null : paid.currency(),
+                ReservationCancelled.Reason.ADMIN_REQUEST));
+        return new AdminReservationResult(reservation.id(), Status.CANCELLED.label(), refundedCents);
+    }
+
+    // What the admin sees after cancelling: the new status and how much was refunded.
+    public record AdminReservationResult(long id, String status, int refundedCents) {}
 
     // Disables or re-enables a customer account. A disabled customer cannot sign in, and their
     // current session ends on its next request (SessionAccountCheck sees the change).

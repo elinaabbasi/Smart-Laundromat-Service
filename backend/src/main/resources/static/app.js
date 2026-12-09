@@ -564,6 +564,13 @@ function showAdminTables(account) {
     row.querySelector('.customer-email').textContent = reservation.customerEmail;
     row.querySelector('.admin-reservation-status').textContent = formatLabel(reservation.status);
     showReservationTime(row, reservation);
+    // Only a confirmed booking that has not started can be cancelled (the server checks this too).
+    const cancel = row.querySelector('.admin-cancel-reservation');
+    if (reservation.status === 'Confirmed' && new Date(reservation.startsAt) > new Date()) {
+      cancel.hidden = false;
+      cancel.setAttribute('aria-label', `Cancel and refund reservation ${reservation.id}`);
+      cancel.addEventListener('click', () => adminCancelReservation(reservation, cancel));
+    }
     reservations.append(row);
   }
   get('admin-reservations-empty').hidden = account.reservations.length > 0;
@@ -635,6 +642,36 @@ async function setCustomerActive(customer, button) {
     if (dashboard.ok) showAdminCustomers((await dashboard.json()).customers);
   } catch (failure) {
     showMessage('admin-customers-error',
+      failure instanceof TypeError ? 'Could not connect. Please try again.' : failure.message);
+    button.disabled = false;
+  }
+}
+
+// Admin: cancels a customer's booking and refunds its share of the payment.
+async function adminCancelReservation(reservation, button) {
+  if (!window.confirm(`Cancel reservation ${reservation.id} (${reservation.machine}) for ${reservation.customerEmail}? `
+      + 'Any payment for it is refunded and the customer is notified.')) {
+    return;
+  }
+  button.disabled = true;
+  showMessage('admin-reservations-error');
+  showMessage('admin-reservations-success');
+  try {
+    const response = await submitWithCsrf(`/api/admin/reservations/${reservation.id}/cancel`);
+    if (response.status === 401) return;
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Could not cancel the reservation. Please try again.');
+    }
+    const result = await response.json();
+    showMessage('admin-reservations-success', result.refundedCents > 0
+      ? `Reservation ${result.id} cancelled and ${formatCents(result.refundedCents, "CAD")} refunded.`
+      : `Reservation ${result.id} cancelled. It had no payment to refund.`);
+    loadSummary();
+    const dashboard = await apiFetch('/api/admin', { cache: 'no-store' });
+    if (dashboard.ok) showAdminTables(await dashboard.json());
+  } catch (failure) {
+    showMessage('admin-reservations-error',
       failure instanceof TypeError ? 'Could not connect. Please try again.' : failure.message);
     button.disabled = false;
   }

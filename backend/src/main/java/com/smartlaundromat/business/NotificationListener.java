@@ -27,8 +27,11 @@ public class NotificationListener {
     public void onReservationCancelled(ReservationCancelled event) {
         String message = "Reservation cancelled: " + event.machineName()
                 + " (reservation #" + event.reservationId() + ")"
-                + (event.reason() == ReservationCancelled.Reason.MACHINE_DEACTIVATED
-                        ? " because the machine is no longer available." : " at your request.");
+                + switch (event.reason()) {
+                    case MACHINE_DEACTIVATED -> " because the machine is no longer available.";
+                    case ADMIN_REQUEST -> " by the laundromat.";
+                    case CUSTOMER_REQUEST -> " at your request.";
+                };
         if (event.refundedCents() > 0) {
             message += " Your payment of $%d.%02d %s has been refunded."
                     .formatted(event.refundedCents() / 100, event.refundedCents() % 100, event.currency());

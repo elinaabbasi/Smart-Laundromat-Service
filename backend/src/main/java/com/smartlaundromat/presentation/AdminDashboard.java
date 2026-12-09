@@ -73,6 +73,13 @@ public class AdminDashboard {
         return admin.reactivateMachine(id);
     }
 
+    // Cancels a customer's upcoming reservation and refunds it. 404 if there is no such
+    // reservation, 409 if it has started or is not confirmed, 502 if Stripe cannot refund (nothing changes).
+    @PostMapping("/reservations/{id}/cancel")
+    public AdminService.AdminReservationResult cancelReservation(@PathVariable long id) {
+        return admin.cancelReservation(id);
+    }
+
     // Disables a customer account: it can no longer sign in and its session ends.
     // 404 if there is no such customer (admin accounts cannot be disabled).
     @PostMapping("/customers/{id}/disable")
