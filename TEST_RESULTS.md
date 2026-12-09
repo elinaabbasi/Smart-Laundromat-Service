@@ -2,19 +2,19 @@
 
 Automated tests for the Smart Laundromat API, designed to verify functional requirements, input validation, security, and system reliability.
 
-**Overall result:** 219 tests, 219 passed, 0 failures, 0 errors, 0 skipped.
+**Overall result:** 225 tests, 225 passed, 0 failures, 0 errors, 0 skipped.
 
 **Build status:** SUCCESS
 
-**Execution time:** 41.758 seconds (total Maven build time)
+**Execution time:** 39.230 seconds (total Maven build time)
 
-**Execution date:** December 8, 2026, 20:23:15 (UTC-0500)
+**Execution date:** December 8, 2026, 20:35:41 (UTC-0500)
 
 ## How the tests work
 
 - The tests are in `backend/src/test/java/com/smartlaundromat`, organized by use case and Section 5 requirement. They use JUnit 5, Spring Boot's test support and MockMvc, which simulates HTTP requests to the API without starting an HTTP server.
 
-- Most tests run inside a database transaction that is rolled back when the test ends. ConcurrencyTest and CAN-06 turn off the shared test transaction so the app's own transactions really commit or roll back, then delete the rows they created. Tests that sign in for real delete the sessions they create.
+- Most tests run inside a database transaction that is rolled back when the test ends. ConcurrencyTest, LiveUpdatesTest and CAN-06 turn off the shared test transaction so the app's own transactions really commit or roll back, then delete the rows they created. Tests that sign in for real delete the sessions they create.
 
 - Customers book the same way the page does: add a slot to the cart (`POST /api/cart/items`), then check out (`POST /api/cart/checkout`). Amounts include 13% HST, for example $5.00 + $0.65 for one washer block.
 
@@ -46,7 +46,8 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | Sections 5.4–5.5 – Login Rate Limiting | LoginThrottleTest | 5 | 5 | 0 |
 | Sections 5.4–5.5 – Security Headers and Request IDs | SecurityHeadersTest | 3 | 3 | 0 |
 | Section 7 – Performance, Reliability and Observability | ObservabilityTest | 11 | 11 | 0 |
-| **Total** | | **219** | **219** | **0** |
+| Section 7 – Live Updates (Server-Sent Events) | LiveUpdatesTest | 6 | 6 | 0 |
+| **Total** | | **225** | **225** | **0** |
 
 ## Test cases
 
@@ -368,6 +369,17 @@ Automated tests for the Smart Laundromat API, designed to verify functional requ
 | OBS-09 | A failing payment provider returns 502 and is logged as an error | Pass |
 | OBS-10 | An unknown API path returns 404 instead of a server error | Pass |
 | OBS-11 | The connection pool is bounded and gives up rather than queueing forever | Pass |
+
+### Section 7: Live updates (Server-Sent Events)
+
+| ID | Test case (expected behaviour) | Result |
+|---|---|---|
+| LIVE-01 | Only signed-in users can open a live connection | Pass |
+| LIVE-02 | A signed-in customer or admin gets an event stream that starts with "ready" | Pass |
+| LIVE-03 | When an admin changes a machine, open customer pages are told at once, without a refresh | Pass |
+| LIVE-04 | A new or cancelled booking is pushed as "bookings" | Pass |
+| LIVE-05 | A change that is rolled back is never announced | Pass |
+| LIVE-06 | Messages only say what kind of thing changed, never any data | Pass |
 
 ## Differences from the Milestone 1 design document
 

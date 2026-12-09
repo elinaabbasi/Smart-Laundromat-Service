@@ -59,7 +59,9 @@ public class AdminService {
     // Adds a machine. Machine names must be unique.
     public Details addMachine(String name, String type, String status) {
         try {
-            return machines.add(name.strip(), type, status);
+            Details added = machines.add(name.strip(), type, status);
+            events.publishEvent(new MachinesChanged(added.id()));
+            return added;
         // The machine name is UNIQUE in the database, so a duplicate name fails here.
         } catch (DuplicateKeyException exception) {
             throw duplicateMachineName();
@@ -69,7 +71,10 @@ public class AdminService {
     // Changes a machine's name, type or status.
     public Details updateMachine(long id, String name, String type, String status) {
         try {
-            return machines.update(id, name.strip(), type, status).orElseThrow(MachineService::machineNotFound);
+            Details updated = machines.update(id, name.strip(), type, status)
+                    .orElseThrow(MachineService::machineNotFound);
+            events.publishEvent(new MachinesChanged(id));
+            return updated;
         // Same check when a machine is renamed.
         } catch (DuplicateKeyException exception) {
             throw duplicateMachineName();
@@ -104,6 +109,7 @@ public class AdminService {
 
         log.info("Machine {} deactivated: {} reservation(s) cancelled, {} payment(s) refunded",
                 id, cancelled, refunded);
+        events.publishEvent(new MachinesChanged(id));
         return machine;
     }
 
@@ -119,7 +125,9 @@ public class AdminService {
 
     // Makes a deactivated machine bookable again.
     public Details reactivateMachine(long id) {
-        return machines.setActive(id, true).orElseThrow(MachineService::machineNotFound);
+        Details machine = machines.setActive(id, true).orElseThrow(MachineService::machineNotFound);
+        events.publishEvent(new MachinesChanged(id));
+        return machine;
     }
 
     // Same error whether a machine is added or renamed.

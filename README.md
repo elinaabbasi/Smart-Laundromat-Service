@@ -67,6 +67,19 @@ Sign-in is session based. Spring Session stores each session in PostgreSQL (`spr
 - **Request ids:** every API response has an `X-Request-Id` header, and every log line written during that request shows the same id, so all the lines for one request can be found together.
 - **Continuous integration:** `.github/workflows/ci.yml` builds the backend and runs every test against PostgreSQL on each push to `main` and each pull request.
 
+## Live updates
+
+Open pages update by themselves when the server's data changes, so nobody has to refresh the browser. The server starts the update, using Server-Sent Events (SSE):
+
+- After sign-in, the page opens one connection to `GET /api/events` and keeps it open.
+- When an admin adds, changes, deactivates or reactivates a machine, the server sends a `machines` message down every open connection. A new or cancelled booking sends `bookings`.
+- The message only says what kind of thing changed. The page then fetches the new data through the normal API, where the usual sign-in and role checks apply, so a message never shows anyone data they are not allowed to see.
+- Messages are sent only after the database transaction commits, so a page never shows a change that was rolled back.
+- What updates: a customer's machine list and cart, and an admin's summary, reservations, payments and accounts tables. If the machine a customer is booking goes out of service, its form closes with a message. An admin's machine cards are not redrawn, so unsaved edits are never lost.
+- Safety net: if the connection drops, the browser reconnects by itself and the page catches up. The page also checks once a minute while visible, and whenever the tab comes back into view. This also covers running several app instances, since each instance only knows its own connections.
+
+The server still checks everything on every request, so even a page that has not updated yet cannot book an unavailable machine or keep access that was taken away.
+
 ## Account status
 
 Admins see every account in the **Accounts** table on the admin dashboard and can **Disable** or **Enable** a customer (`POST /api/admin/customers/{id}/disable` or `/enable`). A disabled customer cannot sign in (they get the same "email or password is incorrect" message, so the account is not revealed), and any session they already have ends on their next request. Their reservations are kept. Admin accounts cannot be disabled, so an admin cannot lock everyone out.
