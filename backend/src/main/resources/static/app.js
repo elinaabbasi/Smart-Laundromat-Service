@@ -50,7 +50,8 @@ function clearDashboard() {
   get('reservation-form').reset();
   get('cart-list').replaceChildren();
   get('cart-count').hidden = true;
-  get('order-list').replaceChildren();
+  bookingReservations = [];
+  bookingOrders = [];
   get('checkout-form').reset();
   showMessage('cart-error');
   showMessage('cart-success');
@@ -127,26 +128,92 @@ function showReservationTime(row, reservation) {
   row.querySelector('.reservation-time').replaceChildren(date + ' • ', startTime, '–', endTime);
 }
 
-// Shows the customer's reservations.
+// The customer's reservations and paid orders, from /api/reservations and /api/orders.
+// Both are needed to draw My Bookings, so each one redraws it when it arrives.
+let bookingReservations = [];
+let bookingOrders = [];
+
 function showReservations(customer) {
-  const list = get('reservation-list');
+  bookingReservations = customer.reservations;
+  showBookings();
+}
+
+function showOrders(orders) {
+  bookingOrders = orders;
+  showBookings();
+}
+
+// Draws My Bookings: one group per order (newest first) with its order number, date, subtotal,
+// HST and total, and its reservations underneath. Reservations made before orders existed are
+// shown at the end without an order.
+function showBookings() {
+  const container = get('reservation-list');
+  container.replaceChildren();
+  const byOrder = new Map(bookingOrders.map((order) => [order.orderNumber, []]));
+  const withoutOrder = [];
+  for (const reservation of bookingReservations) {
+    const group = byOrder.get(reservation.orderNumber);
+    if (group) group.push(reservation);
+    else withoutOrder.push(reservation);
+  }
+
+  for (const order of bookingOrders) {
+    const reservations = byOrder.get(order.orderNumber);
+    if (reservations.length === 0) continue;
+    // Inside an order, list the bookings in time order.
+    reservations.sort((a, b) => new Date(a.startsAt) - new Date(b.startsAt));
+    const group = document.createElement('section');
+    group.className = 'order-group';
+    const header = document.createElement('div');
+    header.className = 'order-header';
+    const title = document.createElement('h3');
+    title.textContent = 'Order ' + order.orderNumber;
+    const date = document.createElement('p');
+    date.textContent = new Date(order.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    const totals = document.createElement('p');
+    totals.className = 'order-totals';
+    totals.textContent = `Subtotal ${formatCents(order.subtotalCents, order.currency)} · `
+      + `HST ${formatCents(order.taxCents, order.currency)} · `
+      + `Total ${formatCents(order.totalCents, order.currency)}`;
+    header.append(title, date, totals);
+    group.append(header, reservationRows(reservations));
+    container.append(group);
+  }
+
+  if (withoutOrder.length > 0) {
+    const group = document.createElement('section');
+    group.className = 'order-group';
+    if (container.childElementCount > 0) {
+      const title = document.createElement('h3');
+      title.className = 'order-header';
+      title.textContent = 'Earlier bookings';
+      group.append(title);
+    }
+    group.append(reservationRows(withoutOrder));
+    container.append(group);
+  }
+
+  get('empty-reservations').hidden = bookingReservations.length > 0;
+}
+
+// One list of reservation rows, copied from the page template.
+function reservationRows(reservations) {
+  const list = document.createElement('ul');
+  list.className = 'reservation-list';
   const template = get('reservation-template');
-  list.replaceChildren();
-
-  // One row per reservation, copied from the page template.
-  for (const reservation of customer.reservations) {
+  for (const reservation of reservations) {
     const row = template.content.cloneNode(true);
-    row.querySelector('h3').textContent = reservation.machine;
+    row.querySelector('h4').textContent = reservation.machine;
     row.querySelector('.reservation-status').textContent = formatLabel(reservation.status);
-
     showReservationTime(row, reservation);
+
+    // What this booking cost, including its HST, or what was refunded.
     const summary = row.querySelector('.payment-summary');
-    const order = reservation.orderNumber ? `Order ${reservation.orderNumber} · ` : '';
     if (reservation.payment?.status === 'SUCCEEDED') {
-      summary.textContent = order + 'Paid ' + formatPaymentAmount(reservation.payment) + ' incl. HST';
+      summary.textContent = 'Paid ' + formatPaymentAmount(reservation.payment) + ' incl. HST';
       summary.hidden = false;
     } else if (reservation.payment?.status === 'REFUNDED') {
-      summary.textContent = order + 'Refunded ' + formatPaymentAmount(reservation.payment);
+      summary.textContent = 'Refunded ' + formatPaymentAmount(reservation.payment);
       summary.hidden = false;
     }
 
@@ -159,8 +226,7 @@ function showReservations(customer) {
     }
     list.append(row);
   }
-
-  get('empty-reservations').hidden = customer.reservations.length > 0;
+  return list;
 }
 
 
@@ -228,9 +294,9 @@ async function loadNotifications() {
 
 
 
-// Customer tabs. "Book" shows machines, notifications, reservations and orders; "Cart" shows the cart.
+// Customer tabs. "Book" shows machines, notifications and My Bookings; "Cart" shows the cart.
 // The tab is kept in the address (#book or #cart), so refreshing or Back stays on it.
-const BOOK_SECTIONS = ['customer-machines', 'customer-notifications', 'customer-reservations', 'customer-orders'];
+const BOOK_SECTIONS = ['customer-machines', 'customer-notifications', 'customer-reservations'];
 
 function currentTab() {
   return location.hash === '#cart' ? 'cart' : 'book';
@@ -1090,7 +1156,7 @@ get('checkout-form').addEventListener('submit', async (event) => {
     get('checkout-form').reset();
     showMessage('cart-success',
       `Payment accepted. Order ${order.orderNumber} is confirmed: ${formatCents(order.totalCents, order.currency)}. `
-      + 'Your bookings and the order are on the Book tab.');
+      + 'It is under My Bookings on the Book tab.');
     // Reload everything the order changed.
     await loadCart();
     await reloadReservations();
@@ -1109,37 +1175,6 @@ async function loadOrders() {
   if (response?.ok) showOrders(await response.json());
 }
 
-// Draws the orders: number, date, totals with HST, and each booking in the order.
-function showOrders(orders) {
-  const list = get('order-list');
-  list.replaceChildren();
-  for (const order of orders) {
-    const row = document.createElement('li');
-    const details = document.createElement('div');
-    const title = document.createElement('h3');
-    title.textContent = 'Order ' + order.orderNumber;
-    const date = document.createElement('p');
-    date.textContent = new Date(order.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-    const totals = document.createElement('p');
-    totals.textContent = `Subtotal ${formatCents(order.subtotalCents, order.currency)} · `
-      + `HST ${formatCents(order.taxCents, order.currency)} · `
-      + `Total ${formatCents(order.totalCents, order.currency)}`;
-    const lines = document.createElement('ul');
-    lines.className = 'order-lines';
-    for (const line of order.lines) {
-      const item = document.createElement('li');
-      const start = new Date(line.startsAt);
-      item.textContent = `${line.machine}, ${start.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
-        + ` · ${formatCents(line.priceCents + line.taxCents, order.currency)}`
-        + (line.paymentStatus === 'REFUNDED' ? ' · Refunded' : line.status === 'Cancelled' ? ' · Cancelled' : '');
-      lines.append(item);
-    }
-    details.append(title, date, totals, lines);
-    row.append(details);
-    list.append(row);
-  }
-  get('empty-orders').hidden = orders.length > 0;
-}
 
 // Another tab signed in or out, so reload this tab's account.
 accountChanges?.addEventListener('message', () => {

@@ -716,16 +716,53 @@ form .primary {
   font-weight: 700;
 }
 
-.order-lines {
-  margin: .4rem 0 0;
-  padding-left: 1.1rem;
+/* My Bookings: one group per order */
+
+.booking-groups {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.order-group {
+  padding: 1rem 1.1rem .25rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+}
+
+.order-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem 1rem;
+  margin: 0;
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.05rem;
+}
+
+.order-header h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.order-header p {
+  margin: 0;
   color: var(--muted);
 }
 
-.reservation-list .order-lines li {
-  display: list-item;
-  padding: .15rem 0;
-  border: 0;
+.order-header .order-totals {
+  margin-left: auto;
+  color: inherit;
+  font-weight: 650;
+}
+
+.reservation-list h4 {
+  margin: 0 0 .3rem;
+  font-size: 1rem;
+}
+
+.order-group .reservation-list li:last-child {
+  border-bottom: 0;
 }
 
 /* Customer tabs in the header */

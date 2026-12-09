@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7faff">
   <title>Smart Laundromat</title>
-  <link rel="stylesheet" href="styles.css?v=13">
-  <script type="module" src="app.js?v=19"></script>
+  <link rel="stylesheet" href="styles.css?v=14">
+  <script type="module" src="app.js?v=20"></script>
 </head>
 
 <body>
@@ -320,17 +320,12 @@
 
 
       <!-- UC1: the customer's own reservations. -->
+      <!-- Grouped by order (lecture 7): each order shows its number, date, subtotal, HST and total,
+           with its reservations underneath. -->
       <section id="customer-reservations" hidden>
-        <h2>My Reservations</h2>
-        <p id="empty-reservations" class="empty">You don’t have any reservations yet.</p>
-        <ul id="reservation-list" class="reservation-list"></ul>
-      </section>
-
-      <!-- Lecture 7: the customer's orders, each with the prices and tax it was charged. -->
-      <section id="customer-orders" hidden>
-        <h2>My Orders</h2>
-        <p id="empty-orders" class="empty">You don’t have any orders yet.</p>
-        <ul id="order-list" class="reservation-list"></ul>
+        <h2>My Bookings</h2>
+        <p id="empty-reservations" class="empty">You don’t have any bookings yet.</p>
+        <div id="reservation-list" class="booking-groups"></div>
       </section>
     </main>
   </div>
@@ -400,7 +395,7 @@
   <template id="reservation-template">
     <li>
       <div>
-        <h3></h3>
+        <h4></h4>
         <p class="reservation-time"><time class="start-time"></time> – <time class="end-time"></time></p>
       </div>
       <span class="reservation-status"></span>
