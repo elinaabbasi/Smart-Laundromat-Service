@@ -7,7 +7,10 @@ import com.smartlaundromat.model.Machine.Details;
 
 // Everything the admin dashboard shows.
 public record AdminDashboardView(String name, List<Details> machines, List<AdminReservation> reservations,
-                                 List<AdminPayment> payments) {
+                                 List<AdminPayment> payments, List<AdminCustomer> customers) {
+    // One account, and whether it is active (can sign in) or disabled.
+    public record AdminCustomer(long id, String name, String email, String role, boolean active) {}
+
     // One reservation row, with the customer's name and email.
     public record AdminReservation(long id, String machine, OffsetDateTime startsAt, OffsetDateTime endsAt,
                                    String status, String customerName, String customerEmail) {}

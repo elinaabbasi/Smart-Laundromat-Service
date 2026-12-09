@@ -181,6 +181,9 @@ public class SecurityConfig {
                 .map(account -> User.withUsername(account.email())
                         .password(account.passwordHash())
                         .roles(account.role())
+                        // A disabled account is refused before its password is checked. The answer is the
+                        // same "email or password is incorrect", so it does not reveal the account.
+                        .disabled(!account.active())
                         .build())
                 .orElseThrow(() -> new UsernameNotFoundException("Customer not found"));
     }

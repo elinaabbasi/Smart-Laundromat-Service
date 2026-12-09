@@ -67,6 +67,18 @@ Sign-in is session based. Spring Session stores each session in PostgreSQL (`spr
 - **Request ids:** every API response has an `X-Request-Id` header, and every log line written during that request shows the same id, so all the lines for one request can be found together.
 - **Continuous integration:** `.github/workflows/ci.yml` builds the backend and runs every test against PostgreSQL on each push to `main` and each pull request.
 
+## Account status
+
+Admins see every account in the **Accounts** table on the admin dashboard and can **Disable** or **Enable** a customer (`POST /api/admin/customers/{id}/disable` or `/enable`). A disabled customer cannot sign in (they get the same "email or password is incorrect" message, so the account is not revealed), and any session they already have ends on their next request. Their reservations are kept. Admin accounts cannot be disabled, so an admin cannot lock everyone out.
+
+## Design decisions
+
+These topics came up in the course but were left out on purpose:
+
+- **Shopping cart and tax:** a booking is one machine for one time slot, paid at once, so a cart would add steps without helping anyone. Prices are shown as final amounts, so no tax is added at checkout.
+- **Password reset, email verification and multi-factor sign-in:** each one needs a real email or SMS service to send codes or links. Faking them would look secure without being secure, so they are future work. Account status (above) and sign-in rate limiting cover the risks we can handle without that service.
+- **Registration says when an email is taken (409):** hiding this properly means sending a "check your email" message to every new sign-up, which again needs email. Sign-in itself never reveals whether an account exists, and rate limiting slows down anyone trying many emails.
+
 ## Cancelling a reservation
 
 A customer can cancel their own upcoming reservation with **Cancel reservation** (`POST /api/reservations/{id}/cancel`). A paid booking is refunded through Stripe, the time slot becomes free, and a notification is saved. It all happens in one transaction: if Stripe cannot refund, nothing changes (502). Another customer's reservation answers 404, and one that has started, was cancelled or had its payment declined answers 409.

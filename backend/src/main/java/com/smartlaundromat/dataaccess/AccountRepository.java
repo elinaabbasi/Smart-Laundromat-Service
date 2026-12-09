@@ -3,6 +3,7 @@ package com.smartlaundromat.dataaccess;
 import java.util.Optional;
 
 import com.smartlaundromat.model.AccountCredentials;
+import com.smartlaundromat.model.AdminDashboardView.AdminCustomer;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -34,9 +35,23 @@ public class AccountRepository {
 
     // Looks up the sign-in details for an email.
     public Optional<AccountCredentials> findCredentials(String email) {
-        return database.sql("SELECT email, password_hash, role FROM customers WHERE email = :email")
+        return database.sql("SELECT email, password_hash, role, active FROM customers WHERE email = :email")
                 .param("email", email)
                 .query(AccountCredentials.class)
+                .optional();
+    }
+
+    // Enables or disables a customer account and returns it. Admin accounts are not changed,
+    // so an admin cannot lock out themselves or another admin. Empty if no such customer.
+    public Optional<AdminCustomer> setCustomerActive(long id, boolean active) {
+        return database.sql("""
+                UPDATE customers SET active = :active
+                WHERE id = :id AND role = 'CUSTOMER'
+                RETURNING id, name, email, role, active
+                """)
+                .param("active", active)
+                .param("id", id)
+                .query(AdminCustomer.class)
                 .optional();
     }
 

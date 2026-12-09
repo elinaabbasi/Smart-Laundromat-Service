@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7faff">
   <title>Smart Laundromat</title>
-  <link rel="stylesheet" href="styles.css?v=10">
-  <script type="module" src="app.js?v=15"></script>
+  <link rel="stylesheet" href="styles.css?v=11">
+  <script type="module" src="app.js?v=16"></script>
 </head>
 
 <body>
@@ -143,6 +143,28 @@
               </tr>
             </thead>
             <tbody id="admin-payment-list"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Admin: accounts, with disable / enable for customers. -->
+      <section id="admin-customers" aria-labelledby="admin-customers-title" hidden>
+        <h2 id="admin-customers-title">Accounts</h2>
+        <p class="section-note">A disabled customer cannot sign in, and is signed out on their next click.
+          Their reservations are kept.</p>
+        <p id="admin-customers-error" class="error" role="alert" hidden></p>
+        <div class="admin-table-scroll" tabindex="0" role="region" aria-labelledby="admin-customers-title">
+          <table class="admin-table" aria-labelledby="admin-customers-title">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Email</th>
+                <th scope="col">Role</th>
+                <th scope="col">Status</th>
+                <th scope="col"><span class="visually-hidden">Action</span></th>
+              </tr>
+            </thead>
+            <tbody id="admin-customer-list"></tbody>
           </table>
         </div>
       </section>

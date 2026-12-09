@@ -642,3 +642,24 @@ form .primary {
   width: auto;
   margin-top: 0;
 }
+/* Admin: accounts table */
+
+.section-note {
+  margin: 0 0 .8rem;
+  color: var(--muted);
+}
+
+.admin-table button {
+  min-height: auto;
+  padding: .35rem .8rem;
+}
+
+/* Text for screen readers only. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

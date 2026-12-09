@@ -51,6 +51,7 @@ function clearDashboard() {
   get('admin-machine-list').replaceChildren();
   get('admin-reservation-list').replaceChildren();
   get('admin-payment-list').replaceChildren();
+  get('admin-customer-list').replaceChildren();
 }
 
 // Sends a request to the server. The session cookie is sent by the browser automatically;
@@ -232,6 +233,7 @@ function showDashboard(account, isAdmin) {
   get('admin-machines').hidden = !isAdmin;
   get('admin-reservations').hidden = !isAdmin;
   get('admin-payments').hidden = !isAdmin;
+  get('admin-customers').hidden = !isAdmin;
 
   if (isAdmin) {
     showAdminDashboard(account);
@@ -477,6 +479,56 @@ function showAdminDashboard(account) {
   }
   get('admin-payments-empty').hidden = account.payments.length > 0;
   get('admin-payments-table').hidden = account.payments.length === 0;
+
+  showAdminCustomers(account.customers);
+}
+
+// Accounts table. Customers can be disabled or enabled; admin accounts cannot.
+function showAdminCustomers(customers) {
+  const list = get('admin-customer-list');
+  list.replaceChildren();
+  showMessage('admin-customers-error');
+  for (const customer of customers) {
+    const row = list.insertRow();
+    row.insertCell().textContent = customer.name;
+    row.insertCell().textContent = customer.email;
+    row.insertCell().textContent = formatLabel(customer.role);
+    row.insertCell().textContent = customer.active ? 'Active' : 'Disabled';
+    const action = row.insertCell();
+    if (customer.role !== 'CUSTOMER') continue;
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary';
+    button.textContent = customer.active ? 'Disable' : 'Enable';
+    button.addEventListener('click', () => setCustomerActive(customer, button));
+    action.append(button);
+  }
+}
+
+// Disables or enables one customer account, then redraws its row.
+async function setCustomerActive(customer, button) {
+  const verb = customer.active ? 'disable' : 'enable';
+  if (customer.active && !window.confirm(`Disable ${customer.email}? They will be signed out and cannot sign in.`)) {
+    return;
+  }
+  button.disabled = true;
+  showMessage('admin-customers-error');
+  try {
+    const response = await submitWithCsrf(`/api/admin/customers/${customer.id}/${verb}`);
+    if (response.status === 401) return;
+    if (!response.ok) {
+      const problem = await response.json().catch(() => null);
+      throw new Error(problem?.detail ?? 'Could not change the account. Please try again.');
+    }
+    // Reload the dashboard so every table shows the new state.
+    const dashboard = await apiFetch('/api/admin', { cache: 'no-store' });
+    if (dashboard.ok) showAdminCustomers((await dashboard.json()).customers);
+  } catch (failure) {
+    showMessage('admin-customers-error',
+      failure instanceof TypeError ? 'Could not connect. Please try again.' : failure.message);
+    button.disabled = false;
+  }
 }
 
 // Register form: creates the account, then shows the sign-in panel.

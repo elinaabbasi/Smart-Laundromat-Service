@@ -203,3 +203,7 @@ CREATE TABLE IF NOT EXISTS login_failures (
 CREATE INDEX IF NOT EXISTS login_failures_email ON login_failures (email, failed_at);
 CREATE INDEX IF NOT EXISTS login_failures_ip ON login_failures (ip, failed_at);
 CREATE INDEX IF NOT EXISTS login_failures_failed_at ON login_failures (failed_at);
+
+-- Account status. An admin can disable a customer account: it can no longer sign in, and any
+-- session it already has ends on its next request (see SessionAccountCheck).
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS active BOOLEAN NOT NULL DEFAULT TRUE;
