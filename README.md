@@ -76,7 +76,8 @@ Open pages update by themselves when the server's data changes, so nobody has to
 - The message only says what kind of thing changed. The page then fetches the new data through the normal API, where the usual sign-in and role checks apply, so a message never shows anyone data they are not allowed to see.
 - Messages are sent only after the database transaction commits, so a page never shows a change that was rolled back.
 - What updates: a customer's machine list and cart, and an admin's summary, reservations, payments and accounts tables. If the machine a customer is booking goes out of service, its form closes with a message. An admin's machine cards are not redrawn, so unsaved edits are never lost.
-- Safety net: if the connection drops, the browser reconnects by itself and the page catches up. The page also checks once a minute while visible, and whenever the tab comes back into view. This also covers running several app instances, since each instance only knows its own connections.
+- Several app instances: each instance only holds its own open connections, so the message is passed through PostgreSQL (`LISTEN`/`NOTIFY` on the `live_updates` channel, see `ChangeChannel`). The instance that made the change sends `NOTIFY`, and every instance, itself included, tells its own pages. So a customer connected to one instance sees a change an admin made on another. Only short words such as `machines` are passed on; anything else on the channel is ignored.
+- Safety net: if the connection drops, the browser reconnects by itself and the page catches up. The page also checks once a minute while visible, and whenever the tab comes back into view.
 
 The server still checks everything on every request, so even a page that has not updated yet cannot book an unavailable machine or keep access that was taken away.
 
@@ -118,7 +119,9 @@ There is no quantity, because one time slot on one machine can only be booked on
 
 A customer can cancel their own upcoming reservation with **Cancel reservation** (`POST /api/reservations/{id}/cancel`). A paid booking is refunded through Stripe (its share of the order, including HST), the time slot becomes free, and a notification is saved. It all happens in one transaction: if Stripe cannot refund, nothing changes (502). Another customer's reservation answers 404, and one that has started, was cancelled or had its payment declined answers 409.
 
-Reservations follow a small state machine (`Reservation.Status`): `Confirmed` can move to `Payment Failed` (card declined while booking) or `Cancelled` (by the customer, or by an admin deactivating the machine). `Payment Failed` and `Cancelled` are final. Payments move only from `SUCCEEDED` to `REFUNDED`.
+An admin can also cancel a customer's upcoming booking with **Cancel and refund** in the admin Reservations table (`POST /api/admin/reservations/{id}/cancel`), for example when the customer phones in. The same rules apply: only a confirmed booking that has not started, refunded through Stripe in one transaction, and the customer is notified that it was cancelled by the laundromat.
+
+Reservations follow a small state machine (`Reservation.Status`): `Confirmed` can move to `Payment Failed` (card declined while booking) or `Cancelled` (by the customer, by an admin, or by an admin deactivating the machine). `Payment Failed` and `Cancelled` are final. Payments move only from `SUCCEEDED` to `REFUNDED`.
 
 ## Try AI machine search
 
@@ -195,7 +198,7 @@ Checkout is the busiest path, so the design keeps its critical section short and
 
 The connection pool is capped at 20 connections with a 10-second timeout, so a request waits at most 10 seconds for a free connection instead of waiting indefinitely. Stripe calls use a 3-second connect timeout and an 8-second read timeout. One bottleneck is accepted deliberately: the Stripe call happens inside the booking transaction, so a slow payment holds that machine's row lock until it returns. This keeps the reservation, payment record and notification in one atomic unit, which matters more at this scale than the lock held; moving payment outside the transaction would need a pending reservation state and a release job.
 
-Retrying is safe. Each Stripe request carries an idempotency key derived from the checkout, so a retry after a timeout does not charge twice, and a unique index allows at most one successful payment per reservation. Schema constraints reject bad data even if application code has a bug.
+Retrying is safe. Each Stripe request carries an idempotency key derived from the checkout's cart items, so a retry after a timeout does not charge twice. Booking the same slot again after cancelling it makes new cart items and so a new key, so it is charged again rather than Stripe replaying the old, refunded payment. A unique index allows at most one successful payment per reservation. Schema constraints reject bad data even if application code has a bug.
 
 For diagnosis, every API call is logged with its method, path, status and duration, . Checkout logs the confirmed reservation, declined payments and failing Stripe calls. Logs identify a customer by database id, never by email address, and request bodies and query strings are never logged, so passwords and payment fields stay out of them. Errors reach the client as one consistent `ProblemDetail` JSON shape with an appropriate status: 400 for invalid input, 401 when signed out, 403 without permission, 404 when missing, 409 for a conflict, 402 for a declined card, 502 when Stripe fails and 503 when no Stripe key is configured. An unexpected failure is logged with its stack trace and answered with a generic 500, so nothing internal leaks to the browser.
 
