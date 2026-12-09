@@ -6,8 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7faff">
   <title>Smart Laundromat</title>
-  <link rel="stylesheet" href="styles.css?v=12">
-  <script type="module" src="app.js?v=17"></script>
+  <link rel="stylesheet" href="styles.css?v=13">
+  <script type="module" src="app.js?v=19"></script>
 </head>
 
 <body>
@@ -67,6 +67,11 @@
     <!-- Dashboard, shown after sign-in. app.js shows the admin or customer sections. -->
     <header class="dashboard-header">
       <div class="brand">Smart Laundromat</div>
+      <!-- Customer tabs: booking (machines, reservations, orders) and the cart. -->
+      <nav id="customer-tabs" class="customer-tabs" aria-label="Customer pages" hidden>
+        <a id="tab-book" href="#book" class="tab">Book</a>
+        <a id="tab-cart" href="#cart" class="tab">Cart <span id="cart-count" class="cart-count" hidden></span></a>
+      </nav>
       <button id="sign-out" type="button" class="secondary">Sign out</button>
     </header>
     <main class="dashboard-content">
@@ -275,7 +280,7 @@
       <!-- Lecture 7: shopping cart and checkout. -->
       <section id="customer-cart" aria-labelledby="cart-title" hidden>
         <h2 id="cart-title">Cart</h2>
-        <p id="cart-empty" class="empty">Your cart is empty. Select a machine above and add a time slot.</p>
+        <p id="cart-empty" class="empty">Your cart is empty. Go to <a href="#book">Book</a>, select a machine and add a time slot.</p>
         <ul id="cart-list" class="reservation-list"></ul>
         <form id="checkout-form" autocomplete="off" hidden>
           <dl class="cart-totals">

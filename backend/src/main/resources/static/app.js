@@ -49,6 +49,7 @@ function clearDashboard() {
   get('ai-query').value = '';
   get('reservation-form').reset();
   get('cart-list').replaceChildren();
+  get('cart-count').hidden = true;
   get('order-list').replaceChildren();
   get('checkout-form').reset();
   showMessage('cart-error');
@@ -227,17 +228,40 @@ async function loadNotifications() {
 
 
 
+// Customer tabs. "Book" shows machines, notifications, reservations and orders; "Cart" shows the cart.
+// The tab is kept in the address (#book or #cart), so refreshing or Back stays on it.
+const BOOK_SECTIONS = ['customer-machines', 'customer-notifications', 'customer-reservations', 'customer-orders'];
+
+function currentTab() {
+  return location.hash === '#cart' ? 'cart' : 'book';
+}
+
+// Shows one customer tab, or no customer sections at all for an admin (tab = null).
+function showCustomerTab(tab) {
+  for (const id of BOOK_SECTIONS) get(id).hidden = tab !== 'book';
+  get('customer-cart').hidden = tab !== 'cart';
+  for (const [name, link] of [['book', get('tab-book')], ['cart', get('tab-cart')]]) {
+    if (name === tab) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+}
+
+// Switching tabs changes the address, so follow it. Ignore it when the dashboard is not shown.
+window.addEventListener('hashchange', () => {
+  if (!get('dashboard').hidden && !get('customer-tabs').hidden) {
+    showCustomerTab(currentTab());
+    get('dashboard-title').focus();
+  }
+});
+
 // Shows the admin dashboard or the customer dashboard, depending on the role.
 function showDashboard(account, isAdmin) {
   const heading = get('dashboard-title');
   heading.textContent = isAdmin
     ? 'Admin dashboard'
     : `${account.name}'s Dashboard`;
-  get('customer-reservations').hidden = isAdmin;
-  get('customer-machines').hidden = isAdmin;
-  get('customer-notifications').hidden = isAdmin;
-  get('customer-cart').hidden = isAdmin;
-  get('customer-orders').hidden = isAdmin;
+  get('customer-tabs').hidden = isAdmin;
+  showCustomerTab(isAdmin ? null : currentTab());
   get('admin-summary').hidden = !isAdmin;
   get('admin-machines').hidden = !isAdmin;
   get('admin-reservations').hidden = !isAdmin;
@@ -950,7 +974,7 @@ reservationForm.addEventListener('submit', async (event) => {
       throw new Error(problem?.detail ?? 'Could not add this to your cart.');
     }
     showCart(await response.json());
-    showMessage('reservation-success', `${selectedMachine.name} added to your cart. Check out below when you are ready.`);
+    showMessage('reservation-success', `${selectedMachine.name} added to your cart. Open the Cart tab to check out.`);
   } catch (error) {
     showMessage('reservation-error',
       error instanceof TypeError ? 'Could not connect. Please try again.' : error.message);
@@ -999,6 +1023,12 @@ function showCart(cart) {
   get('cart-empty').hidden = hasItems;
   get('checkout-form').hidden = !hasItems;
   get('cart-title').textContent = hasItems ? `Cart (${cart.items.length})` : 'Cart';
+  // The count on the Cart tab in the header.
+  const count = get('cart-count');
+  count.textContent = cart.items.length;
+  count.hidden = !hasItems;
+  const items = cart.items.length === 1 ? '1 item' : `${cart.items.length} items`;
+  get('tab-cart').setAttribute('aria-label', hasItems ? `Cart, ${items}` : 'Cart, empty');
   get('cart-subtotal').textContent = formatCents(cart.subtotalCents, cart.currency);
   get('cart-tax').textContent = formatCents(cart.taxCents, cart.currency);
   get('cart-total').textContent = formatCents(cart.totalCents, cart.currency);
@@ -1059,7 +1089,8 @@ get('checkout-form').addEventListener('submit', async (event) => {
     const order = await response.json();
     get('checkout-form').reset();
     showMessage('cart-success',
-      `Payment accepted. Order ${order.orderNumber} is confirmed: ${formatCents(order.totalCents, order.currency)}.`);
+      `Payment accepted. Order ${order.orderNumber} is confirmed: ${formatCents(order.totalCents, order.currency)}. `
+      + 'Your bookings and the order are on the Book tab.');
     // Reload everything the order changed.
     await loadCart();
     await reloadReservations();

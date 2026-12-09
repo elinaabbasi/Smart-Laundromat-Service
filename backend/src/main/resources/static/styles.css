@@ -727,3 +727,49 @@ form .primary {
   padding: .15rem 0;
   border: 0;
 }
+
+/* Customer tabs in the header */
+
+.customer-tabs {
+  display: flex;
+  gap: .25rem;
+  margin-right: auto;
+  margin-left: 1.5rem;
+}
+
+.customer-tabs .tab {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .5rem .9rem;
+  border-radius: .55rem;
+  color: var(--muted);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.customer-tabs .tab:hover {
+  color: var(--blue-dark);
+  background: var(--blue-light);
+}
+
+.customer-tabs .tab[aria-current="page"] {
+  color: var(--blue-dark);
+  background: var(--blue-light);
+}
+
+.cart-count {
+  min-width: 1.4rem;
+  padding: .05rem .4rem;
+  border-radius: 1rem;
+  color: #fff;
+  background: var(--blue);
+  font-size: .8rem;
+  text-align: center;
+}
+
+/* The section under the page title has no divider line above it. */
+#customer-cart {
+  border-top: 0;
+  margin-top: 0;
+}

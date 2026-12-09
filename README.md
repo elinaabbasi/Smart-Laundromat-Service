@@ -27,7 +27,7 @@ After saving edits to HTML, CSS, or JavaScript, refresh the browser to see them.
 
 ## Try the reservations page
 
-A fresh account shows an empty list. Sign in, select an available machine, then choose a date, start time, and duration, and select **Add to cart**. Reservations cover one to eight consecutive 30-minute blocks, up to four hours. Add as many slots as you like (up to 10), then check out once in the **Cart** section. The confirmed bookings appear in My Reservations, and the order appears in My Orders.
+A fresh account shows an empty list. Sign in, select an available machine, then choose a date, start time, and duration, and select **Add to cart**. The **Cart** tab at the top shows how many slots are in your cart. Reservations cover one to eight consecutive 30-minute blocks, up to four hours. Add as many slots as you like (up to 10), then open the **Cart** tab and check out once. The confirmed bookings appear in My Reservations, and the order appears in My Orders.
 
 Try adding an overlapping time on the same machine. The form reports that the machine is already reserved for that time. You can book the same time on another available machine or book the original machine starting when the first reservation ends.
 
@@ -37,7 +37,7 @@ If an existing database already has overlapping confirmed reservations for a mac
 
 Copy a secret key from your [Stripe sandbox API keys](https://dashboard.stripe.com/apikeys) into the `STRIPE_TEST_SECRET_KEY` environment variable before starting Spring Boot. Use an `sk_test_` key or an `rk_test_` key with Customers and PaymentIntents write access.
 
-Add one or more slots to your cart, then enter made-up values in the four test payment fields in the **Cart** section. Each 30-minute washer block costs $5.00 CAD and each dryer block costs $3.00 CAD, before 13% HST. Select **Check out** to take one test payment for the whole cart and book every slot.
+Add one or more slots to your cart, then open the **Cart** tab and enter made-up values in the four test payment fields. Each 30-minute washer block costs $5.00 CAD and each dryer block costs $3.00 CAD, before 13% HST. Select **Check out** to take one test payment for the whole cart and book every slot.
 
 To test a decline, select **Simulate a declined payment** before checking out. The app records the failed attempt without booking anything and keeps your cart. Clear the option and check out again. The database records each reservation's share of the amount and the outcome.
 
